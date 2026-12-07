@@ -1,0 +1,27 @@
+[Unit]
+Description=Noderivo Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=noderivo-agent
+Group=noderivo-agent
+EnvironmentFile=/etc/noderivo-agent.env
+ExecStart=/usr/local/bin/noderivo-agent
+Restart=always
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+StateDirectory=noderivo-agent
+StateDirectoryMode=0750
+
+[Install]
+WantedBy=multi-user.target

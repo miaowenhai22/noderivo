@@ -1,0 +1,40 @@
+:root {
+  --vp-c-brand-1: #276447;
+  --vp-c-brand-2: #347951;
+  --vp-c-brand-3: #255b41;
+  --vp-c-bg: #fafbf7;
+  --vp-c-bg-alt: #eff3ea;
+  --vp-c-text-1: #152e26;
+}
+.dark {
+  --vp-c-brand-1: #a4dab7;
+  --vp-c-brand-2: #8fcca5;
+  --vp-c-brand-3: #6aa880;
+  --vp-c-bg: #101915;
+  --vp-c-bg-alt: #16221c;
+  --vp-c-text-1: #e1ebe1;
+}
+.VPNavBarTitle .title {
+  font-size: 24px;
+  font-weight: 730;
+  letter-spacing: -1.1px;
+}
+.VPNavBarTitle .logo { height: 31px; }
+.product-footer, .product-footer nav, .product-brand {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.product-footer {
+  gap: 12px 24px;
+  justify-content: space-between;
+  margin-top: 32px;
+  border-top: 1px solid var(--vp-c-divider);
+  padding-top: 20px;
+  color: var(--vp-c-text-2);
+  font-size: 14px;
+}
+.product-footer nav { gap: 4px 14px; }
+.product-footer a { padding-block: 5px; }
+.product-footer a:hover { color: var(--vp-c-brand-1); text-decoration: underline; }
+.product-brand { gap: 7px; color: var(--vp-c-text-1); font-weight: 700; }

@@ -1,0 +1,13 @@
+[Unit]
+Description=Noderivo local on-demand Docker NetNS dial socket
+
+[Socket]
+ListenStream=/run/noderivo-agent-netns.sock
+SocketUser=noderivo-agent
+SocketGroup=noderivo-agent
+SocketMode=0600
+Accept=yes
+MaxConnections=32
+
+[Install]
+WantedBy=sockets.target

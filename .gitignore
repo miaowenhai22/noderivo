@@ -1,0 +1,12 @@
+.env
+bin/
+dist/
+web/node_modules/
+web/dist/
+*.log
+.DS_Store
+
+*.tsbuildinfo
+/noderivo
+/noderivo-server
+/noderivo-agent

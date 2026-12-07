@@ -1,0 +1,25 @@
+[Unit]
+Description=Noderivo one-shot Docker NetNS dial
+
+[Service]
+Type=exec
+User=root
+Group=root
+ExecStart=/usr/local/bin/noderivo-agent netns-helper
+StandardInput=socket
+StandardOutput=journal
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_PTRACE
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStartSec=10s
+RuntimeMaxSec=12s
+TasksMax=16
+LimitNOFILE=64

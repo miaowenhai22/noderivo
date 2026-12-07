@@ -1,0 +1,21 @@
+[Unit]
+Description=Install a verified Noderivo Agent upgrade
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile=/etc/noderivo-agent.env
+ExecStart=/usr/local/libexec/noderivo-agent-updater
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/usr/local/bin /usr/local/libexec /var/lib/noderivo-agent

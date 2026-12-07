@@ -1,0 +1,7 @@
+.git
+.env
+.env.*
+dist
+web/node_modules
+web/dist
+web/tsconfig.app.tsbuildinfo

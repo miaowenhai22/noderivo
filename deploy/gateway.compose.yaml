@@ -1,0 +1,18 @@
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      args:
+        RELEASE_VERSION: "0.1.0"
+    entrypoint: ["/noderivo-gateway"]
+    restart: unless-stopped
+    environment:
+      NODERIVO_GATEWAY_LISTEN: :8090
+      NODERIVO_GATEWAY_KEY: ${NODERIVO_GATEWAY_KEY:?set the assigned gateway key}
+      NODERIVO_CONTROLLER_ORIGIN: ${NODERIVO_CONTROLLER_ORIGIN:?set the Controller HTTPS origin}
+      NODERIVO_CONSOLE_ORIGIN: ${NODERIVO_CONSOLE_ORIGIN:?set the browser Console HTTPS origin}
+      NODERIVO_ACCESS_ZONE: ${NODERIVO_ACCESS_ZONE:?set this Gateway resource DNS zone}
+      NODERIVO_RELAY_ORIGIN: http://127.0.0.1:8090
+    ports:
+      - "127.0.0.1:${NODERIVO_GATEWAY_PORT:-8090}:8090"

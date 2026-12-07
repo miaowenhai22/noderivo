@@ -1,0 +1,88 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      NODERIVO_DB_APP_PASSWORD: ${NODERIVO_DB_APP_PASSWORD:?set a separate application database password}
+      POSTGRES_DB: ${POSTGRES_DB:-noderivo}
+      POSTGRES_USER: ${POSTGRES_USER:-noderivo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ./init-controller-db.sh:/docker-entrypoint-initdb.d/10-noderivo-app.sh:ro
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [backend]
+
+  server:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      args:
+        RELEASE_VERSION: "0.1.0"
+    restart: unless-stopped
+    environment:
+      NODERIVO_MAIL_MASTER_KEY: ${NODERIVO_MAIL_MASTER_KEY:-}
+      NODERIVO_REQUIRE_ADMIN_RECOVERY_EMAIL: ${NODERIVO_REQUIRE_ADMIN_RECOVERY_EMAIL:-false}
+      NODERIVO_PUBLIC_SIGNUP: ${NODERIVO_PUBLIC_SIGNUP:-false}
+      NODERIVO_SMTP_IMPLICIT_TLS: ${NODERIVO_SMTP_IMPLICIT_TLS:-false}
+      NODERIVO_SMTP_ADDR: ${NODERIVO_SMTP_ADDR:-}
+      NODERIVO_MAIL_FROM: ${NODERIVO_MAIL_FROM:-}
+      NODERIVO_SMTP_USER: ${NODERIVO_SMTP_USER:-}
+      NODERIVO_SMTP_PASSWORD: ${NODERIVO_SMTP_PASSWORD:-}
+      NODERIVO_OFFICIAL_STARTS_PER_HOUR: ${NODERIVO_OFFICIAL_STARTS_PER_HOUR:-120}
+      NODERIVO_OFFICIAL_CONCURRENT: ${NODERIVO_OFFICIAL_CONCURRENT:-5}
+      NODERIVO_GATEWAYS_FILE: /run/noderivo/gateways.json
+      NODERIVO_DATABASE_URL: ${NODERIVO_DATABASE_URL:-postgres://noderivo_app:${NODERIVO_DB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-noderivo}?sslmode=disable}
+      NODERIVO_ADMIN_USERNAME: ${NODERIVO_ADMIN_USERNAME:-admin}
+      NODERIVO_ADMIN_PASSWORD_HASH: ${NODERIVO_ADMIN_PASSWORD_HASH:?set NODERIVO_ADMIN_PASSWORD_HASH in .env}
+      NODERIVO_LISTEN_ADDR: :8080
+      NODERIVO_SESSION_TTL: ${NODERIVO_SESSION_TTL:-24h}
+      NODERIVO_COOKIE_SECURE: ${NODERIVO_COOKIE_SECURE:-true}
+      NODERIVO_OFFLINE_THRESHOLD: ${NODERIVO_OFFLINE_THRESHOLD:-90s}
+      NODERIVO_DATA_STALE_THRESHOLD: ${NODERIVO_DATA_STALE_THRESHOLD:-90s}
+      NODERIVO_OFFLINE_CHECK_INTERVAL: ${NODERIVO_OFFLINE_CHECK_INTERVAL:-10s}
+      NODERIVO_TRUSTED_PROXY_CIDRS: ${NODERIVO_TRUSTED_PROXY_CIDRS:-}
+      NODERIVO_CONSOLE_ORIGIN: ${NODERIVO_CONSOLE_ORIGIN:?set the HTTPS Console origin}
+      NODERIVO_ACCESS_ZONE: ${NODERIVO_ACCESS_ZONE:?set the default gateway access zone}
+      NODERIVO_ALLOW_OWNER_RECOVERY: ${NODERIVO_ALLOW_OWNER_RECOVERY:-false}
+      NODERIVO_RESOURCE_SOCKET_TARGETS: ${NODERIVO_RESOURCE_SOCKET_TARGETS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/noderivo-server", "--healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    volumes:
+      - ${NODERIVO_GATEWAYS_FILE:?provide the gateway assignments file}:/run/noderivo/gateways.json:ro
+    networks: [backend, frontend]
+
+  web:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+      args:
+        RELEASE_VERSION: "0.1.0"
+        AGENT_RELEASE_VERSION: "0.1.0"
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      NODERIVO_CONSOLE_HOST: ${NODERIVO_CONSOLE_HOST:?set the Console DNS hostname}
+    ports:
+      - "${NODERIVO_BIND_ADDRESS:-127.0.0.1}:${NODERIVO_HTTP_PORT:-8088}:80"
+    networks: [backend, frontend]
+
+volumes:
+  postgres-data:
+
+networks:
+  backend:
+    internal: true
+  frontend:
