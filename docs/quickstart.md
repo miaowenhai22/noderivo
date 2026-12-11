@@ -1,6 +1,6 @@
 # 启动本地控制台
 
-准备 Docker Compose v2、Go 1.25、Python 3、Make 和 OpenSSL。在源码根目录操作，使用全新的数据库卷。这个示例可以体验登录、工作空间和资源目录。连接真实机器还需要部署数据网关，见[自建部署](self-hosting.md)。
+准备 Docker Compose v2、Go 1.25、Python 3、Make、Bash 和 OpenSSL。在源码根目录操作，使用全新的数据库卷。这个示例可以体验登录、工作空间和资源目录。连接真实机器还需要部署数据网关，见[自建部署](self-hosting.md)。
 
 ## 1. 配置首次登录
 
@@ -9,7 +9,7 @@ cp .env.example .env
 chmod 600 .env
 openssl rand -hex 32
 openssl rand -hex 32
-make password-hash
+make SHELL=/bin/bash password-hash
 ```
 
 将两次生成的随机串分别填入 `.env` 的 `POSTGRES_PASSWORD` 和 `NODERIVO_DB_APP_PASSWORD`。最后一条命令提示输入管理员密码，把输出的 bcrypt 摘要填入 `NODERIVO_ADMIN_PASSWORD_HASH`，保留值两侧的单引号。记住输入的明文密码以便首次登录。

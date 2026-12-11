@@ -101,8 +101,8 @@ func TestCLIWorkspaceHeaderIsScopedAndWorkspaceListCanRecoverStaleSelection(t *t
 	defer server.Close()
 	client := NewClient(Config{Server: server.URL, Token: strings.Repeat("x", 40), WorkspaceID: "shared"})
 	items, err := client.Workspaces(context.Background())
-	if err != nil || len(items) != 2 {
-		t.Fatalf("Workspaces: %d %v", len(items), err)
+	if err != nil || len(items.Items) != 2 {
+		t.Fatalf("Workspaces: %d %v", len(items.Items), err)
 	}
 	if _, err := client.Resources(context.Background(), ""); err != nil {
 		t.Fatal(err)

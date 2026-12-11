@@ -191,12 +191,15 @@ type CLIWorkspace struct {
 	Role string `json:"role"`
 }
 
-func (c *Client) Workspaces(ctx context.Context) ([]CLIWorkspace, error) {
-	var out struct {
-		Items []CLIWorkspace `json:"items"`
-	}
+type WorkspaceList struct {
+	Items    []CLIWorkspace `json:"items"`
+	ActiveID string         `json:"active_workspace_id"`
+}
+
+func (c *Client) Workspaces(ctx context.Context) (WorkspaceList, error) {
+	var out WorkspaceList
 	err := c.request(ctx, http.MethodGet, "/api/v1/cli/workspaces", nil, &out, true)
-	return out.Items, err
+	return out, err
 }
 
 func (c *Client) Login(ctx context.Context, username, password, name string) (LoginResponse, error) {

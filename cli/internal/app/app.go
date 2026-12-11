@@ -138,13 +138,13 @@ func (a *App) workspace(selected string) error {
 	if err != nil {
 		return err
 	}
-	items, err := NewClient(cfg).Workspaces(a.context())
+	directory, err := NewClient(cfg).Workspaces(a.context())
 	if err != nil {
 		return err
 	}
 	if selected != "" {
 		found := false
-		for _, item := range items {
+		for _, item := range directory.Items {
 			if item.ID == selected {
 				found = true
 				break
@@ -158,9 +158,14 @@ func (a *App) workspace(selected string) error {
 			return err
 		}
 	}
-	for _, item := range items {
+	if len(directory.Items) == 0 {
+		fmt.Fprintln(a.Out, "No accessible workspaces.")
+		return nil
+	}
+	active := valueOr(cfg.WorkspaceID, directory.ActiveID)
+	for _, item := range directory.Items {
 		marker := " "
-		if item.ID == cfg.WorkspaceID {
+		if item.ID == active {
 			marker = "*"
 		}
 		fmt.Fprintf(a.Out, "%s %s  %s (%s)\n", marker, item.ID, item.Name, item.Role)

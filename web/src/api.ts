@@ -1,3 +1,4 @@
+import { t } from './i18n'
 export interface NodeRecord {
   id: string
   name: string
@@ -356,11 +357,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (options.body) headers.set('Content-Type', 'application/json')
   if (options.method && !['GET', 'HEAD'].includes(options.method)) headers.set('X-CSRF-Token', csrfToken())
   const response = await fetch(path, { ...options, headers, credentials: 'same-origin' })
-  if (expected && expected !== pageWorkspace) throw new Error('当前空间已切换，请重新确认')
+  if (expected && expected !== pageWorkspace) throw new Error(t('当前空间已切换，请重新确认'))
   if (response.status === 401) window.dispatchEvent(new Event('noderivo:unauthorized'))
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as APIErrorBody
-    const error = new Error(body.error?.message || `请求失败 (${response.status})`) as Error & { code?: string }
+    const error = new Error(body.error?.message || t('请求失败 ({0})', response.status)) as Error & { code?: string; status: number }
+    error.status = response.status
     error.code = body.error?.code
     throw error
   }

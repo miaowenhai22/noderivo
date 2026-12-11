@@ -1,6 +1,6 @@
 # Start a local console
 
-Install Docker Compose v2, Go 1.25, Python 3, Make and OpenSSL. Run the following from the source root against a fresh database volume. The local console lets you try sign-in, workspace navigation and the resource catalog. To connect real machines, also [deploy a Gateway](self-hosting.md).
+Install Docker Compose v2, Go 1.25, Python 3, Make, Bash and OpenSSL. Run the following from the source root against a fresh database volume. The local console lets you try sign-in, workspace navigation and the resource catalog. To connect real machines, also [deploy a Gateway](self-hosting.md).
 
 ## 1. Set the initial credentials
 
@@ -9,7 +9,7 @@ cp .env.example .env
 chmod 600 .env
 openssl rand -hex 32
 openssl rand -hex 32
-make password-hash
+make SHELL=/bin/bash password-hash
 ```
 
 Put the two random values in POSTGRES_PASSWORD and NODERIVO_DB_APP_PASSWORD respectively. The last command asks for an administrator password. In the environment file, put the resulting bcrypt hash in NODERIVO_ADMIN_PASSWORD_HASH and keep the single quotes around it. Save the original password for sign-in.

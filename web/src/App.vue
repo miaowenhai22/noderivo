@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { locale, displayMessage, t } from './i18n'
+import { controllerText } from './controllerText'
+import LanguageSwitch from './LanguageSwitch.vue'
 import RecoveryEmail from "./RecoveryEmail.vue"
 import PlatformMail from "./PlatformMail.vue"
 import PublicAccountForm from './PublicAccountForm.vue'
@@ -8,7 +11,7 @@ import PlatformWorkspaces from "./PlatformWorkspaces.vue"
 import CLISetupGuide from "./CLISetupGuide.vue"
 import WorkspaceSettingsPanel from "./WorkspaceSettingsPanel.vue"
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { api, setPageWorkspace, type BusinessRecord, type BusinessSystem, type ComponentCapabilityRecord, type ComponentRecord, type ComposeProject, type ConnectPlan, type ContainerRecord, type NodeInput, type NodeMetrics, type NodeRecord, type Overview, type Port, type Problem, type ResourceEvent, type ServiceCandidateRecord, type TunnelAuditRecord, type UserIdentity, type WorkspaceAccess } from './api'
+import { api, setPageWorkspace, type BusinessRecord, type BusinessSystem, type ComponentCapabilityRecord, type ComponentRecord, type ComposeProject, type ConnectPlan, type ContainerRecord, type NodeInput, type NodeMetrics, type NodeRecord, type NodeRole, type Overview, type Port, type Problem, type ResourceEvent, type ServiceCandidateRecord, type TunnelAuditRecord, type UserIdentity, type WorkspaceAccess } from './api'
 
 const minNavWidth = 152
 const maxNavWidth = 288
@@ -90,7 +93,11 @@ async function loadRecoveryEmail() {
   try {
     const status = await api.recoveryEmail()
     if (identity.value?.id === user) { recoveryStatus.value = status; recoveryStatusError.value = '' }
-  } catch (cause) { if (identity.value?.id === user) recoveryStatusError.value = message(cause) }
+  } catch (cause) {
+    if (identity.value?.id !== user) return
+    // Earlier controllers do not expose recovery email settings.
+    recoveryStatusError.value = cause instanceof Error && 'status' in cause && cause.status === 404 ? '' : message(cause)
+  }
 }
 watch(() => identity.value?.id, () => {
   recoveryStatus.value = null
@@ -183,8 +190,8 @@ const resourceStatusFilter = ref('')
 const resourceAccessFilter = ref<'all' | 'accessible' | 'unavailable'>('all')
 const resourceAdvancedOpen = ref(false)
 const filterTrigger = ref<HTMLButtonElement | null>(null)
-const directoryNames = { visible: '可见资源', hidden: '已隐藏' } as const
-type ResourceDirectory = keyof typeof directoryNames
+const directoryNames = computed(() => ({ visible: t('可见资源'), hidden: t('已隐藏') } as const))
+type ResourceDirectory = keyof typeof directoryNames.value
 const directory = ref<ResourceDirectory>('visible')
 const resourceMethod = ref<'' | 'web' | 'cli'>('')
 const visibleResources = computed(() => resources.value.filter(item => !item.hidden))
@@ -216,7 +223,7 @@ async function saveLabel() {
     if (session !== reviewSession) return
     namingResource.value = null
     if (!label && resource.display_label) {
-      reviewNotices.value.unshift({ id: ++reviewNoticeID, text: '已清除显示名，恢复默认名称。' })
+      reviewNotices.value.unshift({ id: ++reviewNoticeID, text: t('已清除显示名，恢复默认名称。') })
     }
   } catch (e) { labelError.value = message(e) }
   finally { savingLabel.value = false }
@@ -227,8 +234,8 @@ const resourcePickerSaving = ref(false)
 const resourcePickerQuery = ref('')
 const resourcePickerIDs = ref<string[]>([])
 const resourcePickerBusiness = ref<BusinessRecord | null>(null)
-const discoveryViews = { current: '待确认', history: '历史发现', ignored: '已忽略' } as const
-const discoveryView = ref<keyof typeof discoveryViews>('current')
+const discoveryViews = computed(() => ({ current: t('待确认'), history: t('历史发现'), ignored: t('已忽略') } as const))
+const discoveryView = ref<keyof typeof discoveryViews.value>('current')
 const discoveryQuery = ref('')
 const discoveryClock = ref(Date.now())
 const discoveryExpanded = ref<Record<string, boolean>>({})
@@ -274,7 +281,7 @@ const discoveryDevices = computed(() => {
   }
   for (const item of discoveryLists.value[discoveryView.value]) {
     if (matches([item.node_name, item.node_provider, item.suggested_name, item.type, item.endpoint_host, item.internal_host, String(item.endpoint_port)])) {
-      group(item.node_id || 'unknown', item.node_name || '位置未确认').candidates.push(item)
+      group(item.node_id || 'unknown', item.node_name || t('位置未确认')).candidates.push(item)
     }
   }
   return [...devices.values()].sort((a, b) => a.name.localeCompare(b.name)).map(device => {
@@ -304,13 +311,13 @@ const tokenCopied = ref(false)
 const commandCopied = ref(false)
 const detailNode = ref<NodeRecord | null>(null)
 const pageTitle = computed(() => {
-  if (!identity.value?.workspace_id && !['platform','settings'].includes(currentView.value)) return '尚未加入工作空间'
+  if (!identity.value?.workspace_id && !['platform','settings'].includes(currentView.value)) return t('尚未加入工作空间')
   const titles = {
-    overview: '概览', resources: '资源', business: '业务', servers: '基础设施', ingress: '对外入口',
-    services: '候选服务', issues: '需要关注', platform: '平台管理', workspaces: '空间设置', settings: '账户与安全',
-    'cli-approval': '批准 CLI 资源连接', 'business-detail': selectedBusiness.value?.name || '业务详情',
-    'component-detail': selectedComponent.value ? resourceDisplayName(selectedComponent.value) : '资源详情',
-    server: detailNode.value?.name || '机器详情',
+    overview: t('概览'), resources: t('资源'), business: t('业务'), servers: t('基础设施'), ingress: t('对外入口'),
+    services: t('候选服务'), issues: t('需要关注'), platform: t('平台管理'), workspaces: t('空间设置'), settings: t('账户与安全'),
+    'cli-approval': t('批准 CLI 资源连接'), 'business-detail': selectedBusiness.value?.name || t('业务详情'),
+    'component-detail': selectedComponent.value ? resourceDisplayName(selectedComponent.value) : t('资源详情'),
+    server: detailNode.value?.name || t('机器详情'),
   }
   return titles[currentView.value]
 })
@@ -340,7 +347,7 @@ const installCommand = computed(() => `curl -fsSL ${serverURL}/install-agent.sh 
 const setupNode = computed(() => nodes.value.find((node) => node.id === setupNodeID.value) || null)
 const filteredNodes = computed(() => nodes.value.filter((node) => {
   const query = nodeQuery.value.trim().toLowerCase()
-  const matchesQuery = !query || [node.name, node.id, node.hostname, node.ip_address, node.local_network.primary_address?.address, node.observed_source?.address, ...node.local_network.interfaces.flatMap((item) => item.addresses.map((address) => address.address)), node.purpose, node.suggested_purpose, ...node.roles.map((role) => role.label), ...node.hosting.map((item) => item.name), ...(node.ingress_routes || []).flatMap((route) => route.domains)].some((value) => value?.toLowerCase().includes(query))
+  const matchesQuery = !query || [node.name, node.id, node.hostname, node.ip_address, node.local_network.primary_address?.address, node.observed_source?.address, ...node.local_network.interfaces.flatMap((item) => item.addresses.map((address) => address.address)), node.purpose, suggestedPurpose(node), ...node.roles.map(roleLabel), ...node.hosting.map((item) => item.name), ...(node.ingress_routes || []).flatMap((route) => route.domains)].some((value) => value?.toLowerCase().includes(query))
   const matchesFilter = nodeFilter.value === 'all' || (nodeFilter.value === 'protected' ? node.effective_protected : nodeFilter.value === 'upgrade' ? node.agent_upgrade_available : node.roles.some((role) => role.key === nodeFilter.value && role.state !== 'hidden'))
   return matchesQuery && matchesFilter
 }))
@@ -362,7 +369,7 @@ const businessCatalog = computed(() => {
     matches.sort((a, b) => Number(businessResourceIssue(b)) - Number(businessResourceIssue(a))
       || Number(b.favorite) - Number(a.favorite)
       || Number(Boolean(b.display_label)) - Number(Boolean(a.display_label))
-      || resourceDisplayName(a).localeCompare(resourceDisplayName(b), 'zh-CN')
+      || resourceDisplayName(a).localeCompare(resourceDisplayName(b), locale.value)
       || (a.tcp_port ?? 0) - (b.tcp_port ?? 0))
     const deviceCount = new Set(resources.flatMap(item => item.placements.map(p => p.node_id).filter(Boolean))).size
     const expanded = expandedBusinesses.has(business.id)
@@ -400,21 +407,21 @@ const resourceGroups = computed(() => {
     const nodeIDs = [...new Set(resource.placements.map((placement) => placement.node_id).filter(Boolean))]
     const key = nodeIDs.length === 1 ? `node:${nodeIDs[0]}` : nodeIDs.length > 1 ? 'multiple' : 'unknown'
     const node = nodes.value.find((item) => item.id === nodeIDs[0])
-    const title = key === 'multiple' ? '跨主机资源' : key === 'unknown' ? '位置未确认' : `${node?.name || resource.placements[0]?.node_name || '未知主机'}${node?.environment ? ' · ' + environmentLabel(node.environment) : ''}`
+    const title = key === 'multiple' ? t('跨主机资源') : key === 'unknown' ? t('位置未确认') : `${node?.name || resource.placements[0]?.node_name || t('未知主机')}${node?.environment ? ' · ' + environmentLabel(node.environment) : ''}`
     if (!grouped.has(key)) grouped.set(key, { key, title, items: [] })
     grouped.get(key)!.items.push(resource)
   }
   const groupRank = (key: string) => key === 'multiple' ? 1 : key === 'unknown' ? 2 : 0
-  return [...grouped.values()].sort((a, b) => groupRank(a.key) - groupRank(b.key) || a.title.localeCompare(b.title)).map((group) => ({ ...group, items: group.items.sort((a, b) => Number(Boolean(resourcePrimaryAction(b))) - Number(Boolean(resourcePrimaryAction(a))) || Number(b.favorite) - Number(a.favorite) || resourceDisplayName(a).localeCompare(resourceDisplayName(b), 'zh-CN')) }))
+  return [...grouped.values()].sort((a, b) => groupRank(a.key) - groupRank(b.key) || a.title.localeCompare(b.title)).map((group) => ({ ...group, items: group.items.sort((a, b) => Number(Boolean(resourcePrimaryAction(b))) - Number(Boolean(resourcePrimaryAction(a))) || Number(b.favorite) - Number(a.favorite) || resourceDisplayName(a).localeCompare(resourceDisplayName(b), locale.value)) }))
 })
 function hostListenerScope(item: ComponentRecord) {
   const placement = item.placements[0]
   if (item.kind !== 'tcp' || item.placements.length !== 1 || !placement.node_id ||
       placement.runtime_type !== 'systemd' || !placement.runtime_ref?.startsWith('socket:')) return ''
   const address = item.listen_address
-  if (address === '0.0.0.0' || address === '::') return '所有接口'
-  if (address === '::1' || address?.startsWith('127.')) return '本机回环'
-  return address ? '指定地址' : '地址未记录'
+  if (address === '0.0.0.0' || address === '::') return t('所有接口')
+  if (address === '::1' || address?.startsWith('127.')) return t('本机回环')
+  return address ? t('指定地址') : t('地址未记录')
 }
 function hostListenerContext(item: ComponentRecord) {
   const scope = hostListenerScope(item)
@@ -423,7 +430,7 @@ function hostListenerContext(item: ComponentRecord) {
 function portGroupIdentity(item: ComponentRecord) {
   const placement = item.placements[0]
   const scope = hostListenerScope(item)
-  if (scope) return { key: JSON.stringify([placement.node_id, 'host']), name: '宿主机监听', host: true }
+  if (scope) return { key: JSON.stringify([placement.node_id, 'host']), name: t('宿主机监听'), host: true }
   if (item.auto_discovered && item.kind === 'tcp' && item.placements.length === 1 &&
       placement.runtime_type === 'docker' && placement.node_id && placement.runtime_ref) {
     return { key: JSON.stringify([placement.node_id, 'docker', placement.runtime_ref]),
@@ -476,18 +483,18 @@ watch(() => identity.value?.workspace_id, () => {
   fullReviewDevices.value = {}
 })
 const resourceAdvancedLabels = computed(() => [
-  { key: 'unnamed', label: unnamedOnly.value ? '未命名自动端口' : '' },
-  { key: 'type', label: resourceTypeFilter.value ? `类型：${resourceTypeFilter.value === 'postgres' ? 'PostgreSQL' : resourceTypeFilter.value.toUpperCase()}` : '' },
-  { key: 'business', label: resourceBusinessFilter.value ? `业务：${resourceBusinessFilter.value === 'unassigned' ? '未归属' : businesses.value.find((business) => business.id === resourceBusinessFilter.value)?.name || '已选业务'}` : '' },
-  { key: 'status', label: resourceStatusFilter.value ? `状态：${resourceStatusValueLabel(resourceStatusFilter.value)}` : '' },
-  { key: 'availability', label: resourceAccessFilter.value === 'accessible' ? '有连接操作' : resourceAccessFilter.value === 'unavailable' ? '无连接操作' : '' },
-  { key: 'method', label: resourceMethod.value === 'web' ? '网页已启用' : resourceMethod.value === 'cli' ? 'CLI 接入' : '' },
+  { key: 'unnamed', label: unnamedOnly.value ? t('未命名自动端口') : '' },
+  { key: 'type', label: resourceTypeFilter.value ? t('类型：{0}', resourceTypeFilter.value === 'postgres' ? 'PostgreSQL' : resourceTypeFilter.value.toUpperCase()) : '' },
+  { key: 'business', label: resourceBusinessFilter.value ? t('业务：{0}', resourceBusinessFilter.value === 'unassigned' ? t('未归属') : businesses.value.find((business) => business.id === resourceBusinessFilter.value)?.name || t('已选业务')) : '' },
+  { key: 'status', label: resourceStatusFilter.value ? t('状态：{0}', resourceStatusValueLabel(resourceStatusFilter.value)) : '' },
+  { key: 'availability', label: resourceAccessFilter.value === 'accessible' ? t('有连接操作') : resourceAccessFilter.value === 'unavailable' ? t('无连接操作') : '' },
+  { key: 'method', label: resourceMethod.value === 'web' ? t('网页已启用') : resourceMethod.value === 'cli' ? t('CLI 接入') : '' },
 ].filter((item) => item.label))
 const resourceAdvancedCount = computed(() => resourceAdvancedLabels.value.length)
 const activeLabels = computed(() => [
   ...resourceAdvancedLabels.value,
   { key: 'query', label: resourceQuery.value.trim() },
-  { key: 'favorite', label: resourceFavoriteOnly.value ? '空间常用' : '' },
+  { key: 'favorite', label: resourceFavoriteOnly.value ? t('空间常用') : '' },
 ].filter(item => item.label))
 watch([resourceQuery, unnamedOnly, resourceFavoriteOnly, resourceMethod, resourceAccessFilter, resourceTypeFilter, resourceBusinessFilter, resourceStatusFilter], () => { expandedReviewDevices.value = {} })
 function clearResourceFilter(key: string) {
@@ -518,13 +525,13 @@ watch([() => detailNode.value?.id, () => identity.value?.workspace_id], () => {
   clearMachineResources()
   clearMachineContainers()
 })
-const machineResourceTypes = computed(() => [...new Set(detailResources.value.map(resourceTypeLabel))].sort())
+const machineResourceTypes = computed(() => [...new Set(detailResources.value.map(resourceTypeKey))].sort())
 const machineResourceStatuses = computed(() => [...new Set(detailResources.value.map(resourceStatus))].sort())
 const matchingMachineResources = computed(() => {
   const { type, status, query } = machineResourceFilter
   const term = query.trim().toLowerCase()
   return detailResources.value.filter(item =>
-    (!type || resourceTypeLabel(item) === type) && (!status || resourceStatus(item) === status)
+    (!type || resourceTypeKey(item) === type) && (!status || resourceStatus(item) === status)
     && (!term || resourceSearchTerms(item).some(value => value.toLowerCase().includes(term))))
 })
 const matchingMachineGroups = computed(() => groupPorts(matchingMachineResources.value, portTotals(detailResources.value)))
@@ -600,7 +607,7 @@ function navigate(view: 'overview' | 'business' | 'resources' | 'servers' | 'ing
   if (['overview','business','resources','services'].includes(view)) void loadBusinessCatalog()
 }
 
-function openCandidates(tab: keyof typeof discoveryViews) {
+function openCandidates(tab: keyof typeof discoveryViews.value) {
   discoveryQuery.value = ''
   discoveryView.value = tab
   navigate('services', false)
@@ -666,7 +673,7 @@ async function openCapability(business: BusinessRecord | null, component: Compon
   const sourceView = currentView.value
   const placements = component.placements.filter((placement) => (placement.status === 'RUNNING' || placement.status === 'UNKNOWN') && (!nodeID || placement.node_id === nodeID) && (!placementID || placement.id === placementID))
   if (placements.length > 1) { connectChoice.value = { business, component, capability, placements }; return }
-  if (placements.length === 0) { resourceActionError.value = nodeID ? '当前服务器没有可连接的运行位置。' : '当前资源没有可连接的运行位置。'; return }
+  if (placements.length === 0) { resourceActionError.value = nodeID ? t('当前服务器没有可连接的运行位置。') : t('当前资源没有可连接的运行位置。'); return }
   try { const plan = await api.connectResource(component.id, capability.type, business?.slug || '', placements[0].id, placements[0].node_id); if (currentView.value === sourceView) { connectChoice.value = null; connectPlan.value = plan; connectCopied.value = false; connectCopyError.value = '' } }
   catch (e) { if (currentView.value === sourceView) { resourceActionView.value = sourceView; resourceActionError.value = message(e) } }
 }
@@ -734,7 +741,7 @@ async function openBookmarkedResource(resourceID: string, path: string) {
   if (!resource || !httpProfiles.value[resourceID]) {
     currentView.value = 'resources'
     resourceActionView.value = 'resources'
-    resourceActionError.value = '此 Resource 不存在、无权限或未启用 Web 访问。'
+    resourceActionError.value = t('此 Resource 不存在、无权限或未启用 Web 访问。')
     return
   }
   try {
@@ -853,7 +860,7 @@ async function verifyPasskey(): Promise<void> {
   const allowed = (options.allowCredentials as Array<{ id: string }> | undefined) || []
   const publicKey = { ...options, challenge: decodeWebAuthnBase64(options.challenge as string), allowCredentials: allowed.map((item) => ({ ...item, id: decodeWebAuthnBase64(item.id) })) } as unknown as PublicKeyCredentialRequestOptions
   const credential = await navigator.credentials.get({ publicKey }) as PublicKeyCredential | null
-  if (!credential) throw new Error('Passkey 验证已取消。')
+  if (!credential) throw new Error(t('Passkey 验证已取消。'))
   const response = credential.response as AuthenticatorAssertionResponse
   await api.finishPasskeyStepUp(ceremony.challenge_id, { id: credential.id, rawId: encodeWebAuthnBase64(credential.rawId), type: credential.type, response: { authenticatorData: encodeWebAuthnBase64(response.authenticatorData), clientDataJSON: encodeWebAuthnBase64(response.clientDataJSON), signature: encodeWebAuthnBase64(response.signature), userHandle: response.userHandle ? encodeWebAuthnBase64(response.userHandle) : null } })
 }
@@ -868,31 +875,31 @@ async function addPasskey() {
     const excluded = (options.excludeCredentials as Array<{ id: string }> | undefined) || []
     const publicKey = { ...options, challenge: decodeWebAuthnBase64(options.challenge as string), user: { ...user, id: decodeWebAuthnBase64(user.id) }, excludeCredentials: excluded.map((item) => ({ ...item, id: decodeWebAuthnBase64(item.id) })) } as unknown as PublicKeyCredentialCreationOptions
     const credential = await navigator.credentials.create({ publicKey }) as PublicKeyCredential | null
-    if (!credential) throw new Error('Passkey 注册已取消。')
+    if (!credential) throw new Error(t('Passkey 注册已取消。'))
     const response = credential.response as AuthenticatorAttestationResponse
     const enrolled = await api.finishPasskeyRegistration(ceremony.challenge_id, { id: credential.id, rawId: encodeWebAuthnBase64(credential.rawId), type: credential.type, response: { attestationObject: encodeWebAuthnBase64(response.attestationObject), clientDataJSON: encodeWebAuthnBase64(response.clientDataJSON), transports: response.getTransports?.() || [] } })
     recoveryCodes.value = enrolled.recovery_codes || []
     passkeyForm.name = ''; passkeyForm.password = ''
     passkeys.value = (await api.passkeys()).items
-    passkeyMessage.value = 'Passkey 已添加。'
+    passkeyMessage.value = t('Passkey 已添加。')
   } catch (e) { passkeyMessage.value = message(e) }
   finally { passkeyBusy.value = false }
 }
 async function recoverPasskeys() {
-  if (passkeyBusy.value || !window.confirm('使用恢复码将撤销此账户的所有 Passkey 和受保护连接。继续吗？')) return
+  if (passkeyBusy.value || !window.confirm(t('使用恢复码将撤销此账户的所有 Passkey 和受保护连接。继续吗？'))) return
   passkeyBusy.value = true; passkeyMessage.value = ''
   try {
     await api.recoverPasskeys(recoveryForm.password, recoveryForm.code)
     recoveryForm.password = ''; recoveryForm.code = ''; recoveryCodes.value = []
     passkeys.value = []
-    passkeyMessage.value = '恢复完成。请立即注册新的 Passkey，之后才能访问受保护资源。'
+    passkeyMessage.value = t('恢复完成。请立即注册新的 Passkey，之后才能访问受保护资源。')
   } catch (e) { passkeyMessage.value = message(e) }
   finally { passkeyBusy.value = false }
 }
 async function removePasskey(id: string) {
-  if (passkeyBusy.value || !window.confirm('撤销此 Passkey？撤销后无法再用它完成敏感资源验证。')) return
+  if (passkeyBusy.value || !window.confirm(t('撤销此 Passkey？撤销后无法再用它完成敏感资源验证。'))) return
   passkeyBusy.value = true; passkeyMessage.value = ''
-  try { await verifyPasskey(); await api.revokePasskey(id); passkeys.value = (await api.passkeys()).items; passkeyMessage.value = 'Passkey 已撤销。' }
+  try { await verifyPasskey(); await api.revokePasskey(id); passkeys.value = (await api.passkeys()).items; passkeyMessage.value = t('Passkey 已撤销。') }
   catch (e) { passkeyMessage.value = message(e) }
   finally { passkeyBusy.value = false }
 }
@@ -957,7 +964,7 @@ function openAddServer() {
 }
 
 function closeNodeDialog(force = false) {
-  if (!force && !editingID.value && revealedToken.value && onboardingStep.value !== 'online' && !window.confirm('关闭后无法再次查看当前 Token。确认已经保存了吗？')) return
+  if (!force && !editingID.value && revealedToken.value && onboardingStep.value !== 'online' && !window.confirm(t('关闭后无法再次查看当前 Token。确认已经保存了吗？'))) return
   nodeDialogOpen.value = false
   resetForm()
   setupNodeID.value = ''
@@ -1010,7 +1017,7 @@ async function saveNode() {
       } catch (e) {
         closeNodeDialog(true)
         await loadNodes()
-        error.value = `服务器已创建，但 Token 签发失败：${message(e)}。请使用“重新签发 Token”。`
+        error.value = t('服务器已创建，但 Token 签发失败：{0}。请使用“重新签发 Token”。', message(e))
         return
       }
       onboardingStep.value = 'install'
@@ -1034,9 +1041,9 @@ async function viewConnectedNode() {
 
 async function removeNode(node: NodeRecord) {
   if (node.effective_protected) {
-    const confirmation = window.prompt(`${node.name} 已受保护，当前承载 ${node.hosting.length} 项资源。\n\n此操作只删除 Noderivo 中的管理记录，不会停止服务器或业务。\n\n请输入节点名称确认：`)
+    const confirmation = window.prompt(t('{0} 已受保护，当前承载 {1} 项资源。\n\n此操作只删除 Noderivo 中的管理记录，不会停止服务器或业务。\n\n请输入节点名称确认：', node.name, node.hosting.length))
     if (confirmation !== node.name) return
-  } else if (!window.confirm(`从 Noderivo 中移除 ${node.name}？这不会停止服务器上的 Agent、容器或业务服务。`)) return
+  } else if (!window.confirm(t('从 Noderivo 中移除 {0}？这不会停止服务器上的 Agent、容器或业务服务。', node.name))) return
   const deletingSelectedNode = detailNode.value?.id === node.id
   try {
     await api.deleteNode(node.id, node.effective_protected)
@@ -1047,7 +1054,7 @@ async function removeNode(node: NodeRecord) {
 }
 
 async function issueToken(node: NodeRecord) {
-  if (!window.confirm(`为 ${node.name} 签发新 Token？已有 Token 会立即失效。`)) return
+  if (!window.confirm(t('为 {0} 签发新 Token？已有 Token 会立即失效。', node.name))) return
   try {
     revealToken(node.name, (await api.issueToken(node.id)).token)
     setupNodeID.value = node.id
@@ -1062,13 +1069,13 @@ async function continueInstall(node: NodeRecord) {
 }
 
 async function revokeToken(node: NodeRecord) {
-  if (!window.confirm(`撤销 ${node.name} 当前的 Agent Token？`)) return
+  if (!window.confirm(t('撤销 {0} 当前的 Agent Token？', node.name))) return
   try { await api.revokeToken(node.id) }
   catch (e) { error.value = message(e) }
 }
 
 async function upgradeAgent(node: NodeRecord) {
-  if (!window.confirm(`将 ${node.name} 的 Agent 升级到 ${node.latest_agent_version}？升级会重启 Agent，正在使用的 Noderivo 连接会中断。`)) return
+  if (!window.confirm(t('将 {0} 的 Agent 升级到 {1}？升级会重启 Agent，正在使用的 Noderivo 连接会中断。', node.name, node.latest_agent_version))) return
   upgradingNodeID.value = node.id; error.value = ''
   try {
     await api.upgradeAgent(node.id)
@@ -1114,14 +1121,14 @@ async function refreshNodeReport() {
     await loadNodes()
     if (detailNode.value?.id === node.id && currentView.value === 'server') {
       await refreshDetail()
-      reportRefreshMessage.value = `上报完成 · ${formatTime(result.sampled_at)}`
+      reportRefreshMessage.value = t('上报完成 · {0}', formatTime(result.sampled_at))
     }
   } catch (e) {
     if (detailNode.value?.id === node.id && currentView.value === 'server') {
       reportRefreshError.value = true
       const code = (e as { code?: string })?.code
-      const reason = code === 'agent_control_offline' ? 'Agent 已离线' : code === 'refresh_in_progress' ? '正在采集，请稍后再试' : code === 'refresh_timeout' ? '等待 Agent 上报超时' : code === 'refresh_unsupported' ? '当前 Agent 不支持主动采集，请先升级' : message(e)
-      reportRefreshMessage.value = `采集失败：${reason}`
+      const reason = code === 'agent_control_offline' ? t('Agent 已离线') : code === 'refresh_in_progress' ? t('正在采集，请稍后再试') : code === 'refresh_timeout' ? t('等待 Agent 上报超时') : code === 'refresh_unsupported' ? t('当前 Agent 不支持主动采集，请先升级') : message(e)
+      reportRefreshMessage.value = t('采集失败：{0}', reason)
     }
   } finally { reportRefreshing.value = false }
 }
@@ -1152,7 +1159,7 @@ async function createBusiness() {
 }
 
 async function removeBusiness(business: BusinessRecord) {
-  if (!window.confirm(`删除业务“${business.name}”？只会删除业务及关联，不会删除其中的资源。`)) return
+  if (!window.confirm(t('删除业务“{0}”？只会删除业务及关联，不会删除其中的资源。', business.name))) return
   try { await api.deleteBusiness(business.slug); await loadBusinessCatalog(); navigate('business') }
   catch (e) { error.value = message(e) }
 }
@@ -1204,7 +1211,7 @@ async function saveResource() {
 }
 
 async function removeResource(resource: ComponentRecord) {
-  if (!window.confirm(`仅从 Noderivo 管理中移除“${resource.name}”？\n\n不会删除实际服务器、容器、数据库、Agent 或生产数据。`)) return
+  if (!window.confirm(t('仅从 Noderivo 管理中移除“{0}”？\n\n不会删除实际服务器、容器、数据库、Agent 或生产数据。', resource.name))) return
   try { await api.archiveResource(resource.id); selectedComponent.value = null; await loadBusinessCatalog(); navigate('resources') }
   catch (e) { error.value = message(e) }
 }
@@ -1242,7 +1249,7 @@ async function saveResourcePicker() {
 }
 
 async function unlinkResourceFromBusiness(resource: ComponentRecord, business: BusinessRecord) {
-  if (!window.confirm(`从 ${business.name} 移除 ${resource.name}？资源本身会继续保留。`)) return
+  if (!window.confirm(t('从 {0} 移除 {1}？资源本身会继续保留。', business.name, resource.name))) return
   try { await api.setResourceBusiness(resource.id, business.id, false); await loadBusinessCatalog() }
   catch (e) { error.value = message(e) }
 }
@@ -1289,7 +1296,7 @@ async function classifyCandidate() {
       const resource = resources.value.find((item) => item.id === component.id)
       if (resource) showResource(resource)
     }
-  } catch (e) { error.value = (e as Error & { code?: string }).code === 'candidate_stale' ? '该发现记录已过期，请等待 Agent 重新发现后再纳入管理。' : message(e) }
+  } catch (e) { error.value = (e as Error & { code?: string }).code === 'candidate_stale' ? t('该发现记录已过期，请等待 Agent 重新发现后再纳入管理。') : message(e) }
   finally { classificationSaving.value = false }
 }
 
@@ -1306,8 +1313,8 @@ const matchedSelection = computed(() => {
   const selected = new Set(selectedRows.value)
   return selectableRows.value.filter(key => selected.has(key))
 })
-const batchActionLabels = { favorite: '加入空间常用', unfavorite: '移出空间常用', link: '加入业务', unlink: '移出业务', hide: '隐藏', restore: '恢复显示' } as const
-type ResourceBatchAction = keyof typeof batchActionLabels
+const batchActionLabels = computed(() => ({ favorite: t('加入空间常用'), unfavorite: t('移出空间常用'), link: t('加入业务'), unlink: t('移出业务'), hide: t('隐藏'), restore: t('恢复显示') } as const))
+type ResourceBatchAction = keyof typeof batchActionLabels.value
 const resourceBatchAction = ref<ResourceBatchAction | ''>('')
 const batchBusinessID = ref('')
 const targetsBusiness = computed(() => resourceBatchAction.value === 'link' || resourceBatchAction.value === 'unlink')
@@ -1395,9 +1402,9 @@ async function changeReviewRows(keys: string[], restore: boolean, label: string,
     selectedRows.value = [...new Set([...selectedRows.value, ...(keepSelection && !failed.length ? rows.filter(key => batchRows.value.includes(key)) : failed)])]
     if (!selectedRows.value.length && !batchRows.value.some(key => pendingReview.has(key))) toggleBatch()
   }
-  const action = bulkEdit ? batchActionLabels[bulkEdit.action] + (bulkEdit.business ? '「' + bulkEdit.business.name + '」' : '') : restore ? '恢复' : currentView.value === 'resources' && directory.value === 'visible' ? '隐藏' : '忽略'
-  const done = batch ? `${label}：已${action} ${rows.length - failed.length} 项` : failed.length ? label : `已${action}“${label}”`
-  reviewNotices.value.unshift({ id: ++reviewNoticeID, text: failed.length ? `${done}，${failed.length} 项失败：${reason}` : done,
+  const action = bulkEdit ? batchActionLabels.value[bulkEdit.action] + (bulkEdit.business ? '「' + bulkEdit.business.name + '」' : '') : restore ? t('恢复') : currentView.value === 'resources' && directory.value === 'visible' ? t('隐藏') : t('忽略')
+  const done = batch ? t('{0}：已{1} {2} 项', label, action, rows.length - failed.length) : failed.length ? label : t('已{0}“{1}”', action, label)
+  reviewNotices.value.unshift({ id: ++reviewNoticeID, text: failed.length ? t('{0}，{1} 项失败：{2}', done, failed.length, reason) : done,
     undo: !batch && !restore && !failed.length ? rows[0] : undefined })
 }
 function dismissReviewNotice(id: number) {
@@ -1416,50 +1423,50 @@ async function copyConnectCommand(command: string) {
   connectCopied.value = false
   connectCopyError.value = ''
   try { await navigator.clipboard.writeText(command); connectCopied.value = true }
-  catch { connectCopyError.value = '复制失败，请手动选择命令。' }
+  catch { connectCopyError.value = t('复制失败，请手动选择命令。') }
 }
 async function copyInventory(key: string, value: string | null | undefined) {
   if (!value) return
   try { await navigator.clipboard.writeText(value); inventoryCopied.value = key; window.setTimeout(() => { if (inventoryCopied.value === key) inventoryCopied.value = '' }, 1500) }
-  catch { error.value = '复制失败，请手动选择内容。' }
+  catch { error.value = t('复制失败，请手动选择内容。') }
 }
 
 function machineIDSummary(value: string | null) {
-  if (!value) return '尚未上报'
+  if (!value) return t('尚未上报')
   return value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value
 }
-function systemLabel(node: NodeRecord) { return [node.os, node.os_version, node.architecture].filter(Boolean).join(' · ') || '等待系统信息' }
-function addressWithPrefix(address: { address: string; prefix: number } | null) { return address ? `${address.address}/${address.prefix}` : '尚未上报' }
-function freshness(value: string | null | undefined, prefix = '最后上报') {
-  if (!value) return `${prefix}时间未知`
+function systemLabel(node: NodeRecord) { return [node.os, node.os_version, node.architecture].filter(Boolean).join(' · ') || t('等待系统信息') }
+function addressWithPrefix(address: { address: string; prefix: number } | null) { return address ? `${address.address}/${address.prefix}` : t('尚未上报') }
+function freshness(value: string | null | undefined, prefix = t('最后上报')) {
+  if (!value) return t('{0}时间未知', prefix)
   const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000))
-  if (seconds < 60) return `${prefix}刚刚`
-  if (seconds < 3600) return `${prefix}${Math.floor(seconds / 60)} 分钟前`
-  if (seconds < 86400) return `${prefix}${Math.floor(seconds / 3600)} 小时前`
-  return `${prefix}${Math.floor(seconds / 86400)} 天前`
+  if (seconds < 60) return t('{0}刚刚', prefix)
+  if (seconds < 3600) return t('{0}{1} 分钟前', prefix, Math.floor(seconds / 60))
+  if (seconds < 86400) return t('{0}{1} 小时前', prefix, Math.floor(seconds / 3600))
+  return t('{0}{1} 天前', prefix, Math.floor(seconds / 86400))
 }
 
 function onUnauthorized() { authenticated.value = false; identity.value = null; nodes.value = []; businesses.value = []; businessSystems.value = [] }
 function emptyToNull(value: string | null) { return value?.trim() || null }
-function message(value: unknown) { return value instanceof Error ? value.message : '发生未知错误' }
+function message(value: unknown) { return value instanceof Error ? value.message : t('发生未知错误') }
 function revealToken(nodeName: string, token: string) { tokenNodeName.value = nodeName; revealedToken.value = token; tokenCopied.value = false }
 async function copyToken() {
   try { await navigator.clipboard.writeText(revealedToken.value); tokenCopied.value = true }
-  catch { error.value = '复制失败，请手动选择并保存 Token。' }
+  catch { error.value = t('复制失败，请手动选择并保存 Token。') }
 }
 async function copyInstallCommand() {
   try { await navigator.clipboard.writeText(installCommand.value); commandCopied.value = true }
-  catch { error.value = '复制失败，请手动选择安装命令。' }
+  catch { error.value = t('复制失败，请手动选择安装命令。') }
 }
 function closeToken() { revealedToken.value = ''; tokenNodeName.value = ''; tokenCopied.value = false }
 function formatPercent(value: number | null) { return value === null ? '—' : `${value.toFixed(1)}%` }
 function formatBytes(value: number) { if (!value) return '0 B'; const units=['B','KB','MB','GB','TB']; const i=Math.min(Math.floor(Math.log(value)/Math.log(1024)),units.length-1); return `${(value/1024**i).toFixed(i>2?1:0)} ${units[i]}` }
 function dockerState(node: NodeRecord) {
-  if (!node.docker_error_code) return node.docker_last_success_at ? '采集正常' : '等待首次采集'
-  if (node.docker_error_code === 'DOCKER_NOT_FOUND' && !node.docker_last_success_at) return '未发现 Docker'
-  if (node.docker_error_code === 'DOCKER_PERMISSION_DENIED') return 'Agent 无权读取 Docker socket'
-  if (node.docker_error_code === 'DOCKER_API_INCOMPATIBLE') return 'Docker API 与当前 Agent 不兼容'
-  return `采集失败：${node.docker_error_code}`
+  if (!node.docker_error_code) return node.docker_last_success_at ? t('采集正常') : t('等待首次采集')
+  if (node.docker_error_code === 'DOCKER_NOT_FOUND' && !node.docker_last_success_at) return t('未发现 Docker')
+  if (node.docker_error_code === 'DOCKER_PERMISSION_DENIED') return t('Agent 无权读取 Docker socket')
+  if (node.docker_error_code === 'DOCKER_API_INCOMPATIBLE') return t('Docker API 与当前 Agent 不兼容')
+  return t('采集失败：{0}', node.docker_error_code)
 }
 const dockerAccessRepairCommand = 'sudo usermod -aG docker noderivo-agent && sudo systemctl restart noderivo-agent'
 function formatPort(port: Port) { return port.host_port ? `${port.host_ip || '0.0.0.0'}:${port.host_port} → ${port.container_port}/${port.protocol}` : `${port.container_port}/${port.protocol}` }
@@ -1470,56 +1477,57 @@ async function setProblemAcknowledged(problem: Problem) {
   catch (e) { error.value = message(e); errorView.value = 'issues' }
 }
 function statusLabel(node: NodeRecord) {
-  if (node.status === 'ONLINE') return '在线'
-  if (node.status === 'OFFLINE') return '离线'
-  return '等待安装'
+  if (node.status === 'ONLINE') return t('在线')
+  if (node.status === 'OFFLINE') return t('离线')
+  return t('等待安装')
 }
 
 function resourceDisplayName(resource: ComponentRecord) {
   if (resource.needs_review) return resource.compose_service || resource.container_name || reviewEndpoint(resource)
-  if (!resource.display_label && /^Host TCP :[0-9]+$/.test(resource.name) && httpProfiles.value[resource.id]) return `${resource.placements[0]?.node_name || '宿主机'} · Web 服务 :${resource.tcp_port}`
+  if (!resource.display_label && /^Host TCP :[0-9]+$/.test(resource.name) && httpProfiles.value[resource.id]) return t('{0} · Web 服务 :{1}', resource.placements[0]?.node_name || t('宿主机'), resource.tcp_port)
   return resource.display_name || resource.name || resource.slug
 }
 function endpointOrigin(resource: ComponentRecord) {
   const runtime = resource.compose_service || resource.container_name
-  const source = runtime ? `容器 · ${runtime}` : resource.placements.some(p => p.runtime_ref?.startsWith('socket:')) ? '宿主机监听' : '运行位置'
+  const source = runtime ? t('容器 · {0}', runtime) : resource.placements.some(p => p.runtime_ref?.startsWith('socket:')) ? t('宿主机监听') : t('运行位置')
   return [resource.placements.map(p => p.node_name).filter(Boolean).join('、'), source, resource.listen_address, resource.tcp_port ? `${resource.tcp_port}/TCP` : ''].filter(Boolean).join(' · ')
 }
 function resourceSearchTerms(resource: ComponentRecord) {
-  return [hostListenerScope(resource) ? '宿主机监听 · ' + hostListenerScope(resource) : '', reviewEndpoint(resource), resourceDisplayName(resource), resource.kind, resourceConnectionLabel(resource), resource.name, resource.slug, resource.listen_address || '', resource.location_summary, resource.container_name || '', resource.compose_service || '', resource.display_label || '', resource.tcp_port?.toString() || '', resourceTypeLabel(resource), resource.web_protocol || '', ...resource.businesses.flatMap((business) => [business.name, business.slug]), ...resource.placements.flatMap((placement) => [placement.node_name, placement.id])]
+  return [hostListenerScope(resource) ? t('宿主机监听 · ') + hostListenerScope(resource) : '', reviewEndpoint(resource), resourceDisplayName(resource), resource.kind, resourceConnectionLabel(resource), resource.name, resource.slug, resource.listen_address || '', resource.location_summary, resource.container_name || '', resource.compose_service || '', resource.display_label || '', resource.tcp_port?.toString() || '', resourceTypeLabel(resource), resource.web_protocol || '', ...resource.businesses.flatMap((business) => [business.name, business.slug]), ...resource.placements.flatMap((placement) => [placement.node_name, placement.id])]
 }
 function resourceContextLabel(resource: ComponentRecord) {
-  const businesses = resource.businesses.map((business) => business.name).join('、') || '未归属'
+  const businesses = resource.businesses.map((business) => business.name).join('、') || t('未归属')
   const locations = resource.placements.length > 1
-    ? resource.placements.map((placement) => `${placement.node_name || '未知主机'}/${placement.id.slice(0, 8)}`).join('、')
-    : resource.placements[0]?.node_name || '位置未确认'
-  return `${businesses} · ${locations}${resource.placements.length > 1 ? ` · ${resource.placements.length} 个运行位置` : ''}`
+    ? resource.placements.map((placement) => `${placement.node_name || t('未知主机')}/${placement.id.slice(0, 8)}`).join('、')
+    : resource.placements[0]?.node_name || t('位置未确认')
+  return `${businesses} · ${locations}${resource.placements.length > 1 ? t(' · {0} 个运行位置', resource.placements.length) : ''}`
 }
-function resourceTypeLabel(resource: ComponentRecord) { return resource.kind === 'postgres' ? 'PostgreSQL' : resource.kind === 'tcp' ? (httpProfiles.value[resource.id] || resource.web_protocol === 'http/1.1' ? 'Web 服务' : 'TCP 服务') : '主机登录' }
-function endpointEvidenceLabel(resource: ComponentRecord) { return resource.endpoint_declared && resource.endpoint_listening ? 'Docker 声明 + 实际监听' : resource.endpoint_listening ? '实际监听' : resource.endpoint_declared ? 'Docker 声明' : '服务推断' }
+function resourceTypeKey(resource: ComponentRecord) { return resource.kind === 'postgres' ? 'PostgreSQL' : resource.kind === 'tcp' ? (httpProfiles.value[resource.id] || resource.web_protocol === 'http/1.1' ? 'Web 服务' : 'TCP 服务') : '主机登录' }
+function resourceTypeLabel(resource: ComponentRecord) { return displayMessage(resourceTypeKey(resource)) }
+function endpointEvidenceLabel(resource: ComponentRecord) { return resource.endpoint_declared && resource.endpoint_listening ? t('Docker 声明 + 实际监听') : resource.endpoint_listening ? t('实际监听') : resource.endpoint_declared ? t('Docker 声明') : t('服务推断') }
 function resourceSubtitle(resource: ComponentRecord) { return [resourceTypeLabel(resource), resource.location_summary].filter(Boolean).join(' · ') }
 function resourceStatus(resource: ComponentRecord) { return resource.display_status || resource.status }
 function resourceStatusLabel(resource: ComponentRecord) {
 	return resourceStatusValueLabel(resourceStatus(resource))
 }
-function resourceStatusValueLabel(value: string) { return ({ ONLINE: '在线', OFFLINE: '离线', RUNNING: '运行中', STOPPED: '已停止', DEGRADED: '异常', UNREACHABLE: '不可达', UNKNOWN: '未知' } as Record<string, string>)[value] || value }
+function resourceStatusValueLabel(value: string) { return ({ ONLINE: t('在线'), OFFLINE: t('离线'), RUNNING: t('运行中'), STOPPED: t('已停止'), DEGRADED: t('异常'), UNREACHABLE: t('不可达'), UNKNOWN: t('未知') } as Record<string, string>)[value] || value }
 function resourceStatusClass(resource: ComponentRecord) { return ['ONLINE', 'RUNNING'].includes(resourceStatus(resource)) ? 'online' : 'offline' }
 function resourceConnectionLabel(resource: ComponentRecord) {
   if (resource.kind === 'ssh') return 'SSH'
   return resource.tcp_port ? `${resource.tcp_port}/TCP` : resourceTypeLabel(resource)
 }
 function resourceUnavailableLabel(resource: ComponentRecord) {
-  if (resource.discovery_state === 'MISSING') return '已失联'
-  if (resourceStatus(resource) === 'STOPPED') return '已停止'
+  if (resource.discovery_state === 'MISSING') return t('已失联')
+  if (resourceStatus(resource) === 'STOPPED') return t('已停止')
   if (resource.placements.length && resource.placements.every((placement) => {
     const node = nodes.value.find((item) => item.id === placement.node_id)
     return node && (node.status === 'OFFLINE' || !node.agent_control_online)
-  })) return 'Agent 离线'
-  if (['OFFLINE', 'UNREACHABLE'].includes(resourceStatus(resource))) return '运行位置不可达'
-  return '暂无可用连接'
+  })) return t('Agent 离线')
+  if (['OFFLINE', 'UNREACHABLE'].includes(resourceStatus(resource))) return t('运行位置不可达')
+  return t('暂无可用连接')
 }
 function placementDialLabel(strategy: string | undefined) {
-  return ({ host_tcp: 'Host TCP', docker_ip: 'Docker 内部 IP（连接时验证）', docker_ip_socket_fallback: 'Docker 内部 IP；失败时尝试已配置的 Unix Socket' } as Record<string, string>)[strategy || ''] || '未确认'
+  return ({ host_tcp: 'Host TCP', docker_ip: t('Docker 内部 IP（连接时验证）'), docker_ip_socket_fallback: t('Docker 内部 IP；失败时尝试已配置的 Unix Socket') } as Record<string, string>)[strategy || ''] || t('未确认')
 }
 function resourcePrimaryAction(resource: ComponentRecord) {
   if (resource.kind === 'tcp' && resource.available_actions.includes('tcp')) {
@@ -1528,7 +1536,7 @@ function resourcePrimaryAction(resource: ComponentRecord) {
   }
   return resource.available_actions[0] || null
 }
-function resourceActionLabel(action: string | null) { return action === 'ssh' ? '连接 SSH' : action === 'tcp' ? '连接 TCP' : action === 'web' ? '打开网页' : action === 'web_enable' ? '启用并打开' : 'PostgreSQL' }
+function resourceActionLabel(action: string | null) { return action === 'ssh' ? t('连接 SSH') : action === 'tcp' ? t('连接 TCP') : action === 'web' ? t('打开网页') : action === 'web_enable' ? t('启用并打开') : 'PostgreSQL' }
 async function openResourceAction(resource: ComponentRecord, business: BusinessRecord | null = null, nodeID = '') {
 	resourceActionError.value = ''
 	resourceActionView.value = currentView.value
@@ -1541,7 +1549,7 @@ async function openResourceAction(resource: ComponentRecord, business: BusinessR
 }
 function serverResourceActionLabel(resource: ComponentRecord) {
   const action = resourcePrimaryAction(resource)
-  return (action === 'web' || action === 'web_enable') && resource.placements.length > 1 ? '查看资源' : resourceActionLabel(action)
+  return (action === 'web' || action === 'web_enable') && resource.placements.length > 1 ? t('查看资源') : resourceActionLabel(action)
 }
 async function openServerResourceAction(resource: ComponentRecord) {
   if (!detailNode.value) return
@@ -1554,17 +1562,17 @@ async function openResourceCLI(resource: ComponentRecord, business: BusinessReco
   if (capability) await openCapability(business, resource, capability)
 }
 async function confirmHTTPResource(resource: ComponentRecord) {
-  if (!window.confirm(`确认 ${resourceDisplayName(resource)} 是 HTTP/1.1 服务并启用浏览器访问？仅授权当前 Resource，非 HTTP 请继续使用本地连接。`)) return
+  if (!window.confirm(t('确认 {0} 是 HTTP/1.1 服务并启用浏览器访问？仅授权当前 Resource，非 HTTP 请继续使用本地连接。', resourceDisplayName(resource)))) return
   const sourceView = currentView.value
   try { await api.confirmResourceHTTP(resource.id); httpProfiles.value[resource.id] = true }
   catch (e) { if (currentView.value === sourceView) { resourceActionView.value = sourceView; resourceActionError.value = message(e) } }
 }
 async function enableAndOpenHTTPResource(resource: ComponentRecord) {
-  if (!window.confirm(`已识别 ${resourceDisplayName(resource)} 响应 HTTP/1.1。确认将此 Resource 启用浏览器访问？Workspace 成员将可打开。`)) return
+  if (!window.confirm(t('已识别 {0} 响应 HTTP/1.1。确认将此 Resource 启用浏览器访问？Workspace 成员将可打开。', resourceDisplayName(resource)))) return
   const sourceView = currentView.value
   const tabName = `nd-access-${Date.now()}-${Math.random().toString(36).slice(2)}`
   const tab = window.open('about:blank', tabName)
-  if (!tab) { resourceActionError.value = '浏览器阻止了新窗口，请允许弹窗后重试。'; resourceActionView.value = currentView.value; return }
+  if (!tab) { resourceActionError.value = t('浏览器阻止了新窗口，请允许弹窗后重试。'); resourceActionView.value = currentView.value; return }
   try {
     await api.confirmResourceHTTP(resource.id)
     httpProfiles.value[resource.id] = true
@@ -1581,9 +1589,9 @@ async function openHTTPResource(resource: ComponentRecord, existingTab?: Window 
   resourceActionView.value = sourceView
   const tabName = existingTabName || `nd-access-${Date.now()}-${Math.random().toString(36).slice(2)}`
   const tab = existingTab || window.open('about:blank', tabName)
-  if (!tab) { resourceActionError.value = '浏览器阻止了新窗口，请允许弹窗后重试。'; return }
+  if (!tab) { resourceActionError.value = t('浏览器阻止了新窗口，请允许弹窗后重试。'); return }
   try {
-    tab.document.write('<!doctype html><title>Noderivo</title><p>正在打开资源…</p>'); tab.document.close()
+    tab.document.write(t('<!doctype html><title>Noderivo</title><p>正在打开资源…</p>')); tab.document.close()
     const session = await createAuthorizedWebSession(resource.id)
     const form = document.createElement('form')
     form.method = 'POST'; form.action = new URL(session.handoff_path, session.access_url).href; form.target = tabName
@@ -1593,7 +1601,7 @@ async function openHTTPResource(resource: ComponentRecord, existingTab?: Window 
     document.body.appendChild(form); form.submit(); form.remove()
   } catch (e) { tab.close(); if (currentView.value === sourceView) resourceActionError.value = message(e) }
 }
-function candidateStatusLabel(value: string) { return ({ RUNNING: '运行中', STOPPED: '已停止', DEGRADED: '异常', UNKNOWN: '未知' } as Record<string, string>)[value] || value }
+function candidateStatusLabel(value: string) { return ({ RUNNING: t('运行中'), STOPPED: t('已停止'), DEGRADED: t('异常'), UNKNOWN: t('未知') } as Record<string, string>)[value] || value }
 function candidateIsCurrent(candidate: ServiceCandidateRecord, now = Date.now()) { return now - Date.parse(candidate.last_seen_at) < 15 * 60_000 }
 function openResourceDirectory(target: ResourceDirectory) {
   clearResourceFilters()
@@ -1604,8 +1612,8 @@ function openResourceDirectory(target: ResourceDirectory) {
 
 function ingressObservation(entryKey: string) {
   const route = ingressEvidence.value.get(entryKey)
-  if (!route?.last_seen_at) return '发现时间未知'
-  return (route.discovery_status === 'current' ? '当前发现' : '历史发现') + ' · 最近发现 ' + formatTime(route.last_seen_at)
+  if (!route?.last_seen_at) return t('发现时间未知')
+  return (route.discovery_status === 'current' ? t('当前发现') : t('历史发现')) + t(' · 最近发现 ') + formatTime(route.last_seen_at)
 }
 async function showIngressRoutes(nodeID: string) {
   const node = nodes.value.find(item => item.id === nodeID)
@@ -1619,9 +1627,9 @@ function openIngressNode(nodeID: string) {
   if (node) void showDetail(node)
 }
 async function editIngressGroup(system: BusinessSystem) {
-  const name = window.prompt('入口分组名称', system.name)
+  const name = window.prompt(t('入口分组名称'), system.name)
   if (name === null) return
-  const businessId = window.prompt('入口分组编号（仅整理发现的入口，不创建 Business）', system.id.replace(/^manual:/, ''))
+  const businessId = window.prompt(t('入口分组编号（仅整理发现的入口，不创建 Business）'), system.id.replace(/^manual:/, ''))
   if (!businessId) return
   try {
     await Promise.all(system.entry_points.map((entry) => api.saveBusinessRule(entry.entry_key, businessId, name.trim())))
@@ -1630,719 +1638,735 @@ async function editIngressGroup(system: BusinessSystem) {
 }
 
 function agentStatusLabel(node: NodeRecord) {
-  if (!node.agent_version) return '尚未安装'
-  if (!node.agent_control_online) return '连接中断'
-  if (node.agent_upgrade_available) return '可升级'
-  return '运行正常'
+  if (!node.agent_version) return t('尚未安装')
+  if (!node.agent_control_online) return t('连接中断')
+  if (node.agent_upgrade_available) return t('可升级')
+  return t('运行正常')
 }
 
-function environmentLabel(value: NodeRecord['environment']) { return value ? ({ production: '生产', staging: '预发布', development: '开发', infrastructure: '基础设施' } as const)[value] : '未设置环境' }
-function criticalityLabel(value: NodeRecord['criticality']) { return ({ NORMAL: '普通', IMPORTANT: '重要', CRITICAL: '核心' } as const)[value] }
+function environmentLabel(value: NodeRecord['environment']) { return value ? ({ production: t('生产'), staging: t('预发布'), development: t('开发'), infrastructure: t('基础设施') } as const)[value] : t('未设置环境') }
+function criticalityLabel(value: NodeRecord['criticality']) { return ({ NORMAL: t('普通'), IMPORTANT: t('重要'), CRITICAL: t('核心') } as const)[value] }
 function visibleRoles(node: NodeRecord) { return node.roles.filter((role) => role.state !== 'hidden') }
-function hostingSummary(node: NodeRecord) { const names = node.hosting.slice(0, 3).map((item) => item.name); return names.length ? `${names.join(' · ')}${node.hosting.length > 3 ? ` · +${node.hosting.length - 3}` : ''}` : '等待自动发现' }
+function roleLabel(role: NodeRole) {
+  return role.source === 'manual' ? role.label : displayMessage(role.label)
+}
+function suggestedPurpose(node: NodeRecord) {
+  if (locale.value !== 'en' || !node.suggested_purpose) return node.suggested_purpose
+  const roles = visibleRoles(node).map(roleLabel)
+  const prefix = node.environment ? environmentLabel(node.environment) + ': ' : ''
+  return roles.length ? prefix + new Intl.ListFormat('en').format(roles) : node.suggested_purpose
+}
+function hostingSummary(node: NodeRecord) { const names = node.hosting.slice(0, 3).map((item) => item.name); return names.length ? `${names.join(' · ')}${node.hosting.length > 3 ? ` · +${node.hosting.length - 3}` : ''}` : t('等待自动发现') }
 function nodeResourceCount(nodeID: string) { return visibleResources.value.filter((resource) => resource.placements.some((placement) => placement.node_id === nodeID)).length }
-function hostingCategoryLabel(value: string) { return ({ core: '核心能力', network: '网络能力', application: '业务项目', data: '数据服务' } as Record<string, string>)[value] || value }
+function hostingCategoryLabel(value: string) { return ({ core: t('核心能力'), network: t('网络能力'), application: t('业务项目'), data: t('数据服务') } as Record<string, string>)[value] || value }
 function groupedHosting(node: NodeRecord) { return ['core', 'network', 'application', 'data'].map((category) => ({ category, items: node.hosting.filter((item) => item.category === category) })).filter((group) => group.items.length) }
-function impactRiskLabel(value: NodeRecord['impact']['risk']) { return ({ LOW: '较低', WARNING: '需要确认', CRITICAL: '严重' } as const)[value] }
-function eventLabel(value: string) { return ({ DISCOVERED: '首次发现', REMOVED: '已消失', STOPPED: '已停止', UPGRADE_REQUESTED: '请求升级', SUCCEEDED: '升级完成', FAILED: '升级失败' } as Record<string, string>)[value] || value }
-function formatTime(value: string) { return new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) }
+function impactRiskLabel(value: NodeRecord['impact']['risk']) { return ({ LOW: t('较低'), WARNING: t('需要确认'), CRITICAL: t('严重') } as const)[value] }
+function eventLabel(value: string) { return ({ DISCOVERED: t('首次发现'), REMOVED: t('已消失'), STOPPED: t('已停止'), UPGRADE_REQUESTED: t('请求升级'), SUCCEEDED: t('升级完成'), FAILED: t('升级失败') } as Record<string, string>)[value] || value }
+function formatTime(value: string) { return new Intl.DateTimeFormat(locale.value, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) }
 
 onMounted(() => { window.addEventListener('noderivo:unauthorized', onUnauthorized); window.addEventListener('popstate', applyRoute); void checkSession(); refreshTimer = window.setInterval(() => { if (authenticated.value) void loadNodes() }, 5_000) })
 onUnmounted(() => { window.removeEventListener('noderivo:unauthorized', onUnauthorized); window.removeEventListener('popstate', applyRoute); if (refreshTimer) window.clearInterval(refreshTimer) })
 </script>
 
 <template>
-  <main v-if="checking" class="center"><p>正在连接 Noderivo…</p></main>
+  <main v-if="checking" class="center"><p>{{ t('正在连接 Noderivo…') }}</p></main>
 
-  <main v-else-if="accountAction" class="center">
-    <PublicAccountForm :key="accountAction + accountToken" :purpose="accountAction" :token="accountToken" @close="closeAccountForm" />
-  </main>
-  <main v-else-if="!authenticated" class="center">
-    <form class="login card" @submit.prevent="login">
-      <div class="brand">ND</div>
-      <h1>Noderivo</h1>
-      <p class="muted">发现、整理并安全访问基础设施资源</p>
-      <p v-if="accountNotice" role="status">{{ accountNotice }}</p>
-      <label>用户名<input v-model="username" autocomplete="username" required /></label>
-      <label>密码<input v-model="password" type="password" autocomplete="current-password" required /></label>
-      <p v-if="error" class="error">{{ error }}</p>
-      <button :disabled="busy">{{ busy ? '登录中…' : '登录' }}</button>
-      <div class="actions"><a v-if="accountOptions.signup" href="#/account/signup">创建账号</a> <a v-if="accountOptions.recovery" href="#/account/reset">忘记密码</a> <a href="https://docs.noderivo.com/" target="_blank" rel="noopener noreferrer">官方文档</a></div>
-    </form>
+  <main v-else-if="accountAction || !authenticated" class="center">
+    <div class="auth-panel">
+      <PublicAccountForm v-if="accountAction" :key="accountAction + accountToken" :purpose="accountAction" :token="accountToken" @close="closeAccountForm" />
+      <form v-else class="login card" @submit.prevent="login">
+        <div class="brand">ND</div>
+        <h1>Noderivo</h1>
+        <p class="muted">{{ t('发现、整理并安全访问基础设施资源') }}</p>
+        <p v-if="accountNotice" role="status">{{ displayMessage(accountNotice) }}</p>
+        <label>{{ t('用户名') }}<input v-model="username" autocomplete="username" required /></label>
+        <label>{{ t('密码') }}<input v-model="password" type="password" autocomplete="current-password" required /></label>
+        <p v-if="error" class="error">{{ displayMessage(error) }}</p>
+        <button :disabled="busy">{{ busy ? t('登录中…') : t('登录') }}</button>
+        <div class="login-links">
+          <a v-if="accountOptions.signup" href="#/account/signup">{{ t('创建账号') }}</a>
+          <a v-if="accountOptions.recovery" href="#/account/reset">{{ t('忘记密码') }}</a>
+          <a :href="locale === 'en' ? 'https://docs.noderivo.com/en/' : 'https://docs.noderivo.com/zh/'" target="_blank" rel="noopener noreferrer">{{ t('官方文档') }}</a>
+        </div>
+      </form>
+      <LanguageSwitch />
+    </div>
   </main>
 
   <div v-else class="app-shell" :class="{ 'nav-hidden': navHidden }" :style="{ '--nav-width': navWidth + 'px' }">
     <header class="console-header">
-      <button class="nav-toggle secondary" aria-controls="console-navigation" :aria-expanded="!navHidden" :aria-label="navHidden ? '展开导航' : '收起导航'" :title="navHidden ? '展开导航' : '收起导航'" @click="toggleNav">☰</button>
+      <button class="nav-toggle secondary" aria-controls="console-navigation" :aria-expanded="!navHidden" :aria-label="navHidden ? t('展开导航') : t('收起导航')" :title="navHidden ? t('展开导航') : t('收起导航')" @click="toggleNav">☰</button>
       <h1 class="console-title" :title="pageTitle">{{ pageTitle }}</h1>
       <div v-if="showSpaceContext && currentView !== 'platform'" class="compact-space"><WorkspaceSwitcher v-model="selectedWorkspaceID" :items="workspaces" :active="activeWorkspace" :busy="workspaceSwitching" :admin="identity?.role === 'admin'" @change="selectWorkspace"/></div>
       <details ref="accountMenu" class="account-menu" @keydown.esc="closeAccountMenu(); accountMenu?.querySelector('summary')?.focus()">
         <summary><span>{{ identity?.username }}</span></summary>
-        <div><small>{{ identity?.role === 'admin' ? '平台管理员' : '普通用户' }}</small><button @click="closeAccountMenu(); navigate('settings')">账户与安全</button><a href="https://docs.noderivo.com/" target="_blank" rel="noopener noreferrer">官方文档</a><button @click="closeAccountMenu(); logout()">退出登录</button></div>
+        <div><small>{{ identity?.role === 'admin' ? t('平台管理员') : t('普通用户') }}</small><button @click="closeAccountMenu(); navigate('settings')">{{ t('账户与安全') }}</button>
+          <LanguageSwitch in-menu />
+          <a :href="locale === 'en' ? 'https://docs.noderivo.com/en/' : 'https://docs.noderivo.com/zh/'" target="_blank" rel="noopener noreferrer">{{ t('官方文档') }}</a><button @click="closeAccountMenu(); logout()">{{ t('退出登录') }}</button></div>
       </details>
     </header>
     <aside id="console-navigation" class="sidebar">
       <div class="console-brand"><span class="brand small">ND</span><strong>Noderivo</strong></div>
       <div v-if="showSpaceContext" class="sidebar-context"><WorkspaceSwitcher v-model="selectedWorkspaceID" :items="workspaces" :active="activeWorkspace" :busy="workspaceSwitching" :admin="identity?.role === 'admin'" @change="selectWorkspace"/></div>
-      <nav aria-label="主导航">
-        <button :class="{ active: currentView === 'overview' }" @click="navigate('overview')"><span>⌂</span>概览</button>
-        <button :class="{ active: ['resources', 'component-detail', 'services'].includes(currentView) }" @click="navigate('resources')"><span>▤</span>资源</button>
-        <button :class="{ active: ['business','business-detail'].includes(currentView) }" @click="navigate('business')"><span>◇</span>业务</button>
-        <button :class="{ active: currentView === 'servers' || currentView === 'ingress' || currentView === 'server' }" @click="navigate('servers')"><span>▣</span>基础设施</button>
+      <nav :aria-label="t('主导航')">
+        <button :class="{ active: currentView === 'overview' }" @click="navigate('overview')"><span>⌂</span>{{ t('概览') }}</button>
+        <button :class="{ active: ['resources', 'component-detail', 'services'].includes(currentView) }" @click="navigate('resources')"><span>▤</span>{{ t('资源') }}</button>
+        <button :class="{ active: ['business','business-detail'].includes(currentView) }" @click="navigate('business')"><span>◇</span>{{ t('业务') }}</button>
+        <button :class="{ active: currentView === 'servers' || currentView === 'ingress' || currentView === 'server' }" @click="navigate('servers')"><span>▣</span>{{ t('基础设施') }}</button>
 
-        <button class="nav-secondary" :class="{ active: currentView === 'workspaces' }" @click="navigate('workspaces')"><span>▦</span>空间设置</button>
-        <button v-if="identity?.role === 'admin'" class="platform-entry" :class="{ active: currentView === 'platform' }" @click="navigate('platform')"><span>▥</span>平台管理</button>
+        <button class="nav-secondary" :class="{ active: currentView === 'workspaces' }" @click="navigate('workspaces')"><span>▦</span>{{ t('空间设置') }}</button>
+        <button v-if="identity?.role === 'admin'" class="platform-entry" :class="{ active: currentView === 'platform' }" @click="navigate('platform')"><span>▥</span>{{ t('平台管理') }}</button>
       </nav>
-      <div class="nav-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整导航宽度" aria-controls="console-navigation"
+      <div class="nav-resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="t('调整导航宽度')" aria-controls="console-navigation"
         :aria-valuemin="minNavWidth" :aria-valuemax="maxNavWidth" :aria-valuenow="navWidth"
         @pointerdown.prevent="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="dragNav" @lostpointercapture="saveLayout" @keydown="stepNav"></div>
     </aside>
 
     <main class="workspace" :class="{ 'settings-width': ['platform', 'workspaces', 'settings'].includes(currentView) }">
-      <p v-if="currentView !== 'settings' && identity?.role === 'admin' && recoveryStatus && !recoveryStatus.verified_email && (accountOptions.recovery || recoveryStatus.required)" class="banner workspace-banner">尚未设置管理员恢复邮箱。<button class="link" @click="navigate('settings')">前往账户与安全</button></p>
-      <p v-if="error && errorView === currentView" class="error banner workspace-banner" role="alert"><span>{{ error }}</span><button class="link" @click="error = ''">关闭</button></p>
-      <p v-if="resourceActionError && resourceActionView === currentView" class="error banner workspace-banner" role="alert"><span>资源访问失败：{{ resourceActionError }}</span><button class="link" @click="resourceActionError = ''">关闭</button></p>
+      <p v-if="currentView !== 'settings' && identity?.role === 'admin' && recoveryStatus && !recoveryStatus.verified_email && (accountOptions.recovery || recoveryStatus.required)" class="banner workspace-banner">{{ t('尚未设置管理员恢复邮箱。') }}<button class="link" @click="navigate('settings')">{{ t('前往账户与安全') }}</button></p>
+      <p v-if="error && errorView === currentView" class="error banner workspace-banner" role="alert"><span>{{ displayMessage(error) }}</span><button class="link" @click="error = ''">{{ t('关闭') }}</button></p>
+      <p v-if="resourceActionError && resourceActionView === currentView" class="error banner workspace-banner" role="alert"><span>{{ t('资源访问失败：') }}{{ displayMessage(resourceActionError) }}</span><button class="link" @click="resourceActionError = ''">{{ t('关闭') }}</button></p>
 
       <section v-if="!identity?.workspace_id && currentView !== 'platform' && currentView !== 'settings'" class="card empty">
-        <p>请让工作空间负责人将你的账号添加为成员。</p>
-        <button v-if="identity?.role === 'admin'" @click="selectWorkspaceForCreation">新建工作空间</button>
-        <button class="secondary" @click="checkSession">刷新空间列表</button>
+        <p>{{ t('请让工作空间负责人将你的账号添加为成员。') }}</p>
+        <button v-if="identity?.role === 'admin'" @click="selectWorkspaceForCreation">{{ t('新建工作空间') }}</button>
+        <button class="secondary" @click="checkSession">{{ t('刷新空间列表') }}</button>
       </section>
       <template v-else-if="currentView === 'overview'">
-        <section class="page-heading"><div><p>从“资源”查找并访问当前 Workspace 中的资源；业务归组和服务器信息可按需查看。</p></div><div class="page-actions"><button v-if="canManageWorkspace && emptyWorkspace" @click="openAddServer">接入第一台服务器</button><button v-else @click="navigate('resources')">查看资源</button><button class="secondary" @click="loadBusinessCatalog">刷新</button></div></section>
+        <section class="page-heading"><div><p>{{ t('从“资源”查找并访问当前 Workspace 中的资源；业务归组和服务器信息可按需查看。') }}</p></div><div class="page-actions"><button v-if="canManageWorkspace && emptyWorkspace" @click="openAddServer">{{ t('接入第一台服务器') }}</button><button v-else @click="navigate('resources')">{{ t('查看资源') }}</button><button class="secondary" @click="loadBusinessCatalog">{{ t('刷新') }}</button></div></section>
         <section class="status-summary card">
-          <div><strong>{{ overview?.online_nodes || 0 }} / {{ overview?.nodes || 0 }}</strong><span>在线服务器</span></div>
-          <div><strong>{{ visibleResources.length }}</strong><span>可见资源</span></div>
-          <div v-if="canManageWorkspace" :class="{ warning: currentCandidateCount > 0 }"><strong>{{ currentCandidateCount }}</strong><span>待纳管候选</span></div>
-          <div :class="{ warning: pendingProblems.length }"><strong>{{ pendingProblems.length }}</strong><span>待处理问题</span></div>
+          <div><strong>{{ overview?.online_nodes || 0 }} / {{ overview?.nodes || 0 }}</strong><span>{{ t('在线服务器') }}</span></div>
+          <div><strong>{{ visibleResources.length }}</strong><span>{{ t('可见资源') }}</span></div>
+          <div v-if="canManageWorkspace" :class="{ warning: currentCandidateCount > 0 }"><strong>{{ currentCandidateCount }}</strong><span>{{ t('待纳管候选') }}</span></div>
+          <div :class="{ warning: pendingProblems.length }"><strong>{{ pendingProblems.length }}</strong><span>{{ t('待处理问题') }}</span></div>
         </section>
         <section class="settings-grid">
-          <article class="card settings-card"><div class="section-heading"><div><p class="eyebrow">FAVORITES</p><h2>空间常用资源</h2></div><button class="link" @click="navigate('resources')">查看资源</button></div><div v-for="resource in favoriteResources.slice(0,5)" :key="resource.id" class="business-service"><button class="row-link resource-summary" @click="showResource(resource)"><span><strong>{{ resourceDisplayName(resource) }}</strong><small>{{ resourceSubtitle(resource) }}</small></span></button><button v-if="resourcePrimaryAction(resource)" @click="openResourceAction(resource)">{{ resourceActionLabel(resourcePrimaryAction(resource)) }}</button></div><p v-if="!favoriteResources.length" class="muted">{{ canManageWorkspace ? '可在资源详情中收藏空间常用资源。' : '空间暂未设置常用资源，可前往资源页查找。' }}</p></article>
+          <article class="card settings-card"><div class="section-heading"><div><p class="eyebrow">{{ t('收藏') }}</p><h2>{{ t('空间常用资源') }}</h2></div><button class="link" @click="navigate('resources')">{{ t('查看资源') }}</button></div><div v-for="resource in favoriteResources.slice(0,5)" :key="resource.id" class="business-service"><button class="row-link resource-summary" @click="showResource(resource)"><span><strong>{{ resourceDisplayName(resource) }}</strong><small>{{ resourceSubtitle(resource) }}</small></span></button><button v-if="resourcePrimaryAction(resource)" @click="openResourceAction(resource)">{{ resourceActionLabel(resourcePrimaryAction(resource)) }}</button></div><p v-if="!favoriteResources.length" class="muted">{{ canManageWorkspace ? t('可在资源详情中收藏空间常用资源。') : t('空间暂未设置常用资源，可前往资源页查找。') }}</p></article>
           <article class="card settings-card">
-            <div class="section-heading"><h2>待处理</h2></div>
+            <div class="section-heading"><h2>{{ t('待处理') }}</h2></div>
             <button v-if="canManageWorkspace && currentCandidateCount" class="business-service row-link" @click="openCandidates('current')">
-              <strong>{{ currentCandidateCount }} 个待确认服务</strong><span>查看候选 →</span>
+              <strong>{{ currentCandidateCount }} {{ t('个待确认服务') }}</strong><span>{{ t('查看候选 →') }}</span>
             </button>
             <button v-if="pendingProblems.length" class="business-service row-link" @click="navigate('issues')">
-              <strong>{{ pendingProblems.length }} 项运行问题</strong><span>查看问题 →</span>
+              <strong>{{ pendingProblems.length }} {{ t('项运行问题') }}</strong><span>{{ t('查看问题 →') }}</span>
             </button>
-            <p v-if="!pendingProblems.length && (!canManageWorkspace || !currentCandidateCount)" class="muted">当前没有待处理事项。</p>
+            <p v-if="!pendingProblems.length && (!canManageWorkspace || !currentCandidateCount)" class="muted">{{ t('当前没有待处理事项。') }}</p>
           </article>
         </section>
       </template>
 
       <template v-else-if="currentView === 'business'">
         <div class="business-toolbar">
-          <input v-model="businessCatalogQuery" type="search" aria-label="搜索业务清单" placeholder="搜索业务、资源、设备或端口" />
-          <button class="secondary" :disabled="servicesLoading" @click="loadBusinessCatalog">刷新</button>
-          <button v-if="canManageWorkspace" @click="openBusinessCreate">添加业务</button>
+          <input v-model="businessCatalogQuery" type="search" :aria-label="t('搜索业务清单')" :placeholder="t('搜索业务、资源、设备或端口')" />
+          <button class="secondary" :disabled="servicesLoading" @click="loadBusinessCatalog">{{ t('刷新') }}</button>
+          <button v-if="canManageWorkspace" @click="openBusinessCreate">{{ t('添加业务') }}</button>
         </div>
-        <p v-if="resourceLoadError" class="error" role="alert">{{ resourceLoadError }}</p>
-        <p v-if="servicesLoading && !businessCatalog.length" class="card inline-empty" role="status">正在加载业务资源…</p>
+        <p v-if="resourceLoadError" class="error" role="alert">{{ displayMessage(resourceLoadError) }}</p>
+        <p v-if="servicesLoading && !businessCatalog.length" class="card inline-empty" role="status">{{ t('正在加载业务资源…') }}</p>
         <section v-else-if="businessCatalog.length" class="business-card-grid">
           <article v-for="entry in businessCatalog" :key="entry.business.id" class="card business-inventory" :class="{ 'business-attention': entry.issueCount }">
             <div class="business-inventory-heading">
               <div><h2><button class="row-link" @click="showBusiness(entry.business)">{{ entry.business.name }}</button></h2>
                 <p v-if="entry.business.description">{{ entry.business.description }}</p>
-                <small v-if="entry.count">{{ entry.count }} 个可见资源 · {{ entry.deviceCount }} 台设备<span v-if="entry.issueCount" class="stale"> · {{ entry.issueCount }} 项需关注</span></small>
+                <small v-if="entry.count">{{ entry.count }} {{ t('个可见资源 ·') }} {{ entry.deviceCount }} {{ t('台设备') }}<span v-if="entry.issueCount" class="stale"> · {{ entry.issueCount }} {{ t('项需关注') }}</span></small>
               </div>
-              <button v-if="canManageWorkspace" class="secondary" @click="addResourceToBusiness(entry.business)">添加资源</button>
+              <button v-if="canManageWorkspace" class="secondary" @click="addResourceToBusiness(entry.business)">{{ t('添加资源') }}</button>
             </div>
             <div v-for="resource in entry.rows" :key="resource.id" class="business-inventory-resource">
               <button class="row-link" @click="showComponent(entry.business, resource)">
                 <strong>{{ resource.needs_review ? reviewEndpoint(resource) : resourceDisplayName(resource) }}</strong>
                 <small>{{ resourceTypeLabel(resource) }}<template v-if="resource.needs_review && (resource.compose_service || resource.container_name)"> · {{ resource.compose_service || resource.container_name }}</template><template v-if="resource.tcp_port && !resource.needs_review"> · {{ reviewEndpoint(resource) }}</template></small>
               </button>
-              <span class="business-location">{{ [...new Set(resource.placements.map(p => p.node_name).filter(Boolean))].join('、') || '位置未确认' }}</span>
-              <span :class="['status', resource.discovery_state === 'MISSING' ? 'offline' : resourceStatusClass(resource)]"><i></i>{{ resource.discovery_state === 'MISSING' ? '已失联' : resourceStatusLabel(resource) }}</span>
+              <span class="business-location">{{ [...new Set(resource.placements.map(p => p.node_name).filter(Boolean))].join('、') || t('位置未确认') }}</span>
+              <span :class="['status', resource.discovery_state === 'MISSING' ? 'offline' : resourceStatusClass(resource)]"><i></i>{{ resource.discovery_state === 'MISSING' ? t('已失联') : resourceStatusLabel(resource) }}</span>
               <button v-if="resourcePrimaryAction(resource)" class="secondary" @click="openResourceAction(resource, entry.business)">{{ resourceActionLabel(resourcePrimaryAction(resource)) }}</button>
             </div>
-            <button v-if="entry.canExpand" class="link" :aria-expanded="entry.expanded" @click="entry.expanded ? expandedBusinesses.delete(entry.business.id) : expandedBusinesses.add(entry.business.id)">{{ entry.expanded ? '收起资源' : '展开其余 ' + (entry.count - businessPreviewSize) + ' 个资源' }}</button>
-            <p v-if="!entry.count" class="muted">{{ servicesLoading ? '正在读取关联资源…' : resourceLoadError ? '资源数据未加载' : '尚无可见资源' }}</p>
+            <button v-if="entry.canExpand" class="link" :aria-expanded="entry.expanded" @click="entry.expanded ? expandedBusinesses.delete(entry.business.id) : expandedBusinesses.add(entry.business.id)">{{ entry.expanded ? t('收起资源') : t('展开其余 ') + (entry.count - businessPreviewSize) + t(' 个资源') }}</button>
+            <p v-if="!entry.count" class="muted">{{ servicesLoading ? t('正在读取关联资源…') : resourceLoadError ? t('资源数据未加载') : t('尚无可见资源') }}</p>
           </article>
         </section>
         <div v-else-if="!resourceLoadError" class="card empty compact">
-          <h2>{{ businessCatalogQuery.trim() ? '没有匹配的业务或资源' : '还没有业务' }}</h2>
-          <button v-if="businessCatalogQuery.trim()" class="link" @click="businessCatalogQuery = ''">清除搜索</button>
+          <h2>{{ businessCatalogQuery.trim() ? t('没有匹配的业务或资源') : t('还没有业务') }}</h2>
+          <button v-if="businessCatalogQuery.trim()" class="link" @click="businessCatalogQuery = ''">{{ t('清除搜索') }}</button>
         </div>
       </template>
 
       <template v-else-if="currentView === 'business-detail' && selectedBusiness">
-        <section class="page-heading"><div><button class="back-button" @click="navigate('business')">← 业务</button><p>{{ selectedBusiness.description || selectedBusiness.slug }}</p></div><div v-if="canManageWorkspace" class="page-actions"><button class="secondary" @click="openBusinessEdit(selectedBusiness)">编辑</button><button @click="addResourceToBusiness(selectedBusiness)">添加资源</button></div></section>
-        <details v-if="canManageWorkspace" class="business-management card"><summary>更多管理操作</summary><p class="muted">删除业务只会移除归组和关联，不会删除 Resource。</p><button class="link danger" @click="removeBusiness(selectedBusiness)">删除业务</button></details>
-        <div v-if="componentsByBusiness[selectedBusiness.slug]?.length" class="resource-toolbar"><input v-model="businessResourceQuery" type="search" aria-label="搜索业务资源" placeholder="搜索资源、主机、业务或端口" /></div>
+        <section class="page-heading"><div><button class="back-button" @click="navigate('business')">{{ t('← 业务') }}</button><p>{{ selectedBusiness.description || selectedBusiness.slug }}</p></div><div v-if="canManageWorkspace" class="page-actions"><button class="secondary" @click="openBusinessEdit(selectedBusiness)">{{ t('编辑') }}</button><button @click="addResourceToBusiness(selectedBusiness)">{{ t('添加资源') }}</button></div></section>
+        <details v-if="canManageWorkspace" class="business-management card"><summary>{{ t('更多管理操作') }}</summary><p class="muted">{{ t('删除业务只会移除归组和关联，不会删除 Resource。') }}</p><button class="link danger" @click="removeBusiness(selectedBusiness)">{{ t('删除业务') }}</button></details>
+        <div v-if="componentsByBusiness[selectedBusiness.slug]?.length" class="resource-toolbar"><input v-model="businessResourceQuery" type="search" :aria-label="t('搜索业务资源')" :placeholder="t('搜索资源、主机、业务或端口')" /></div>
         <section v-if="selectedBusinessResources.length" class="service-list">
-          <article v-for="component in selectedBusinessResources" :key="component.id" class="card service-row clickable-row" @click="showResource(component, selectedBusiness)"><span class="database-mark">{{ component.kind === 'postgres' ? 'PG' : component.kind === 'tcp' ? 'TCP' : 'SSH' }}</span><div><strong>{{ resourceDisplayName(component) }}</strong><small>{{ resourceSubtitle(component) }} · {{ resourceContextLabel(component) }}</small></div><div><span>{{ resourceConnectionLabel(component) }}</span><small>连接信息</small></div><span :class="['status', resourceStatusClass(component)]"><i></i>{{ resourceStatusLabel(component) }}</span><button v-if="resourcePrimaryAction(component)" @click.stop="openResourceAction(component, selectedBusiness)">{{ resourceActionLabel(resourcePrimaryAction(component)) }}</button><button v-if="canManageWorkspace" class="link danger" @click.stop="unlinkResourceFromBusiness(component, selectedBusiness)">移除</button></article>
+          <article v-for="component in selectedBusinessResources" :key="component.id" class="card service-row clickable-row" @click="showResource(component, selectedBusiness)"><span class="database-mark">{{ component.kind === 'postgres' ? 'PG' : component.kind === 'tcp' ? 'TCP' : 'SSH' }}</span><div><strong>{{ resourceDisplayName(component) }}</strong><small>{{ resourceSubtitle(component) }} · {{ resourceContextLabel(component) }}</small></div><div><span>{{ resourceConnectionLabel(component) }}</span><small>{{ t('连接信息') }}</small></div><span :class="['status', resourceStatusClass(component)]"><i></i>{{ resourceStatusLabel(component) }}</span><button v-if="resourcePrimaryAction(component)" @click.stop="openResourceAction(component, selectedBusiness)">{{ resourceActionLabel(resourcePrimaryAction(component)) }}</button><button v-if="canManageWorkspace" class="link danger" @click.stop="unlinkResourceFromBusiness(component, selectedBusiness)">{{ t('移除') }}</button></article>
         </section>
-        <div v-else-if="componentsByBusiness[selectedBusiness.slug]?.length" class="card empty compact"><h2>没有匹配的资源</h2><p>试试其他名称、主机或端口。</p><button class="secondary" @click="businessResourceQuery = ''">清除搜索</button></div>
-        <div v-else class="card empty"><h2>还没有资源</h2><p>资源本身不依赖业务存在。</p><button v-if="canManageWorkspace" @click="addResourceToBusiness(selectedBusiness)">添加资源</button><button v-else @click="navigate('resources')">查看全部资源</button></div>
+        <div v-else-if="componentsByBusiness[selectedBusiness.slug]?.length" class="card empty compact"><h2>{{ t('没有匹配的资源') }}</h2><p>{{ t('试试其他名称、主机或端口。') }}</p><button class="secondary" @click="businessResourceQuery = ''">{{ t('清除搜索') }}</button></div>
+        <div v-else class="card empty"><h2>{{ t('还没有资源') }}</h2><p>{{ t('资源本身不依赖业务存在。') }}</p><button v-if="canManageWorkspace" @click="addResourceToBusiness(selectedBusiness)">{{ t('添加资源') }}</button><button v-else @click="navigate('resources')">{{ t('查看全部资源') }}</button></div>
       </template>
 
       <template v-else-if="currentView === 'resources'">
         <section class="page-heading"><div class="page-actions">
-          <button v-if="discoveryCounts.current" class="secondary" @click="openCandidates('current')">待确认服务（{{ discoveryCounts.current }}）</button>
+          <button v-if="discoveryCounts.current" class="secondary" @click="openCandidates('current')">{{ t('待确认服务（{0}）', discoveryCounts.current) }}</button>
           <details v-if="discoveryCounts.history || discoveryCounts.ignored" class="action-menu">
-            <summary aria-label="更多资源操作" title="更多资源操作">···</summary>
-            <div><button @click="openCandidates(discoveryCounts.history ? 'history' : 'ignored')">候选记录</button></div>
+            <summary :aria-label="t('更多资源操作')" :title="t('更多资源操作')">···</summary>
+            <div><button @click="openCandidates(discoveryCounts.history ? 'history' : 'ignored')">{{ t('候选记录') }}</button></div>
           </details>
-          <button class="link" @click="openResourceDirectory(directory === 'visible' ? 'hidden' : 'visible')">{{ directory === 'visible' ? '已隐藏（' + directories.hidden.length + '）' : '返回可见资源' }}</button>
-          <button class="secondary" :disabled="servicesLoading" @click="loadBusinessCatalog">{{ servicesLoading ? '刷新中…' : '刷新' }}</button>
+          <button class="link" @click="openResourceDirectory(directory === 'visible' ? 'hidden' : 'visible')">{{ directory === 'visible' ? t('已隐藏（{0}）', directories.hidden.length) : t('返回可见资源') }}</button>
+          <button class="secondary" :disabled="servicesLoading" @click="loadBusinessCatalog">{{ servicesLoading ? t('刷新中…') : t('刷新') }}</button>
         </div></section>
-        <CLISetupGuide summary="安装 CLI" />
+        <CLISetupGuide :summary="t('安装 CLI')" />
         <div class="resource-toolbar">
-          <input v-model="resourceQuery" type="search" aria-label="搜索资源" placeholder="搜索资源名、设备、容器、地址或端口" />
-          <button class="resource-tool-button" :class="{ active: resourceFavoriteOnly }" :aria-pressed="resourceFavoriteOnly" @click="resourceFavoriteOnly = !resourceFavoriteOnly">空间常用</button>
+          <input v-model="resourceQuery" type="search" :aria-label="t('搜索资源')" :placeholder="t('搜索资源名、设备、容器、地址或端口')" />
+          <button class="resource-tool-button" :class="{ active: resourceFavoriteOnly }" :aria-pressed="resourceFavoriteOnly" @click="resourceFavoriteOnly = !resourceFavoriteOnly">{{ t('空间常用') }}</button>
           <div class="resource-filter-anchor" @keydown.esc="resourceAdvancedOpen = false; filterTrigger?.focus()">
-            <button ref="filterTrigger" class="resource-tool-button" :class="{ active: resourceAdvancedOpen || resourceAdvancedCount }" :aria-expanded="resourceAdvancedOpen" aria-controls="resource-advanced-filters" @click="resourceAdvancedOpen = !resourceAdvancedOpen">筛选 <span v-if="resourceAdvancedCount" class="resource-filter-count">{{ resourceAdvancedCount }}</span></button>
-            <div v-if="resourceAdvancedOpen" id="resource-advanced-filters" class="card resource-filter-panel" role="region" aria-label="资源筛选">
-              <label>命名状态<select v-model="unnamedOnly"><option :value="false">全部</option><option :value="true">未命名自动端口</option></select></label>
-              <div class="resource-filter-panel-heading"><strong>筛选</strong><button class="link" @click="resourceAdvancedOpen = false; filterTrigger?.focus()">完成</button></div>
-              <label>接入方式<select v-model="resourceMethod"><option value="">全部方式</option><option value="web">网页已启用</option><option value="cli">CLI 接入</option></select></label>
-              <label>连接操作<select v-model="resourceAccessFilter"><option value="all">全部</option><option value="accessible">有连接操作</option><option value="unavailable">无连接操作</option></select></label>
-              <label>资源类型<select v-model="resourceTypeFilter"><option value="">全部类型</option><option value="ssh">SSH</option><option value="postgres">PostgreSQL</option><option value="tcp">TCP</option></select></label>
-              <label>所属业务<select v-model="resourceBusinessFilter"><option value="">全部业务</option><option value="unassigned">未归属</option><option v-for="business in businesses" :key="business.id" :value="business.id">{{ business.name }}</option></select></label>
-              <label>运行状态<select v-model="resourceStatusFilter"><option value="">全部状态</option><option value="ONLINE">在线</option><option value="OFFLINE">离线</option><option value="RUNNING">运行中</option><option value="STOPPED">已停止</option><option value="UNREACHABLE">不可达</option><option value="DEGRADED">异常</option><option value="UNKNOWN">未知</option></select></label>
+            <button ref="filterTrigger" class="resource-tool-button" :class="{ active: resourceAdvancedOpen || resourceAdvancedCount }" :aria-expanded="resourceAdvancedOpen" aria-controls="resource-advanced-filters" @click="resourceAdvancedOpen = !resourceAdvancedOpen">{{ t('筛选') }} <span v-if="resourceAdvancedCount" class="resource-filter-count">{{ resourceAdvancedCount }}</span></button>
+            <div v-if="resourceAdvancedOpen" id="resource-advanced-filters" class="card resource-filter-panel" role="region" :aria-label="t('资源筛选')">
+              <label>{{ t('命名状态') }}<select v-model="unnamedOnly"><option :value="false">{{ t('全部') }}</option><option :value="true">{{ t('未命名自动端口') }}</option></select></label>
+              <div class="resource-filter-panel-heading"><strong>{{ t('筛选') }}</strong><button class="link" @click="resourceAdvancedOpen = false; filterTrigger?.focus()">{{ t('完成') }}</button></div>
+              <label>{{ t('接入方式') }}<select v-model="resourceMethod"><option value="">{{ t('全部方式') }}</option><option value="web">{{ t('网页已启用') }}</option><option value="cli">{{ t('CLI 接入') }}</option></select></label>
+              <label>{{ t('连接操作') }}<select v-model="resourceAccessFilter"><option value="all">{{ t('全部') }}</option><option value="accessible">{{ t('有连接操作') }}</option><option value="unavailable">{{ t('无连接操作') }}</option></select></label>
+              <label>{{ t('资源类型') }}<select v-model="resourceTypeFilter"><option value="">{{ t('全部类型') }}</option><option value="ssh">SSH</option><option value="postgres">PostgreSQL</option><option value="tcp">TCP</option></select></label>
+              <label>{{ t('所属业务') }}<select v-model="resourceBusinessFilter"><option value="">{{ t('全部业务') }}</option><option value="unassigned">{{ t('未归属') }}</option><option v-for="business in businesses" :key="business.id" :value="business.id">{{ business.name }}</option></select></label>
+              <label>{{ t('运行状态') }}<select v-model="resourceStatusFilter"><option value="">{{ t('全部状态') }}</option><option value="ONLINE">{{ t('在线') }}</option><option value="OFFLINE">{{ t('离线') }}</option><option value="RUNNING">{{ t('运行中') }}</option><option value="STOPPED">{{ t('已停止') }}</option><option value="UNREACHABLE">{{ t('不可达') }}</option><option value="DEGRADED">{{ t('异常') }}</option><option value="UNKNOWN">{{ t('未知') }}</option></select></label>
             </div>
           </div>
         </div>
-        <div class="resource-results"><span>{{ directoryNames[directory] }} · 匹配 {{ filteredResources.length }} / {{ directories[directory].length }} 项</span><button v-for="filter in activeLabels" :key="filter.key" type="button" class="resource-filter-chip" :aria-label="`清除${filter.label}`" @click="clearResourceFilter(filter.key)">{{ filter.label }} ×</button><button v-if="activeLabels.length" type="button" class="link" @click="clearResourceFilters">清除全部筛选</button></div>
-        <div v-if="resourceLoadError" class="card banner" role="alert">资源加载失败：{{ resourceLoadError }} <button class="secondary" @click="loadBusinessCatalog">重试</button></div>
-        <div v-if="servicesLoading && !resources.length" class="card empty" role="status"><h2>正在加载资源…</h2></div>
-        <div v-else-if="resourceLoadError && !resources.length" class="card empty"><h2>无法显示资源</h2><p>请重试加载。</p></div>
+        <div class="resource-results"><span>{{ directoryNames[directory] }} {{ t('· 匹配') }} {{ filteredResources.length }} / {{ directories[directory].length }} {{ t('项') }}</span><button v-for="filter in activeLabels" :key="filter.key" type="button" class="resource-filter-chip" :aria-label="t('清除{0}', filter.label)" @click="clearResourceFilter(filter.key)">{{ filter.label }} ×</button><button v-if="activeLabels.length" type="button" class="link" @click="clearResourceFilters">{{ t('清除全部筛选') }}</button></div>
+        <div v-if="resourceLoadError" class="card banner" role="alert">{{ t('资源加载失败：') }}{{ displayMessage(resourceLoadError) }} <button class="secondary" @click="loadBusinessCatalog">{{ t('重试') }}</button></div>
+        <div v-if="servicesLoading && !resources.length" class="card empty" role="status"><h2>{{ t('正在加载资源…') }}</h2></div>
+        <div v-else-if="resourceLoadError && !resources.length" class="card empty"><h2>{{ t('无法显示资源') }}</h2><p>{{ t('请重试加载。') }}</p></div>
         <section v-else-if="filteredResources.length" class="resource-groups">
           <article v-for="device in resourceDevices" :key="device.key" class="card review-device">
             <div class="review-heading-actions">
               <button class="review-device-heading" :disabled="batchDevice === device.key" :aria-expanded="batchDevice === device.key || Boolean(reviewDeviceOpen(device.key))" @click="expandedReviewDevices[device.key] = !reviewDeviceOpen(device.key)">
               <strong>{{ device.title }}</strong>
-              <small>{{ device.items.length }} 项资源</small>
+              <small>{{ device.items.length }} {{ t('项资源') }}</small>
               <span aria-hidden="true">{{ batchDevice === device.key || reviewDeviceOpen(device.key) ? '▾' : '▸' }}</span>
             </button>
-              <button v-if="canManageWorkspace" class="link" @click="toggleBatch(device.key)">{{ batchDevice === device.key ? '退出批量操作' : '批量操作' }}</button>
+              <button v-if="canManageWorkspace" class="link" @click="toggleBatch(device.key)">{{ batchDevice === device.key ? t('退出批量操作') : t('批量操作') }}</button>
             </div>
             <div v-if="batchDevice === device.key" class="batch-tools">
-              <label><input type="checkbox" :disabled="!selectableRows.length" :checked="selectableRows.length > 0 && matchedSelection.length === selectableRows.length" :indeterminate="matchedSelection.length > 0 && matchedSelection.length < selectableRows.length" @change="selectedRows = matchedSelection.length === selectableRows.length ? [] : [...selectableRows]" />全选本组可选的 {{ selectableRows.length }} 项</label>
-              <select v-model="resourceBatchAction" aria-label="批量操作类型">
-                <option disabled value="">选择操作</option>
-                <option value="favorite">加入空间常用</option><option value="unfavorite">移出空间常用</option>
-                <option value="link">加入业务</option><option value="unlink">移出业务</option>
-                <option v-if="directory === 'visible'" value="hide">隐藏</option><option v-else value="restore">恢复显示</option>
+              <label><input type="checkbox" :disabled="!selectableRows.length" :checked="selectableRows.length > 0 && matchedSelection.length === selectableRows.length" :indeterminate="matchedSelection.length > 0 && matchedSelection.length < selectableRows.length" @change="selectedRows = matchedSelection.length === selectableRows.length ? [] : [...selectableRows]" />{{ t('全选本组可选的') }} {{ selectableRows.length }} {{ t('项') }}</label>
+              <select v-model="resourceBatchAction" :aria-label="t('批量操作类型')">
+                <option disabled value="">{{ t('选择操作') }}</option>
+                <option value="favorite">{{ t('加入空间常用') }}</option><option value="unfavorite">{{ t('移出空间常用') }}</option>
+                <option value="link">{{ t('加入业务') }}</option><option value="unlink">{{ t('移出业务') }}</option>
+                <option v-if="directory === 'visible'" value="hide">{{ t('隐藏') }}</option><option v-else value="restore">{{ t('恢复显示') }}</option>
               </select>
-              <select v-if="targetsBusiness" v-model="batchBusinessID" aria-label="目标业务">
-                <option disabled value="">{{ businesses.length ? '选择业务' : '当前空间没有业务' }}</option>
+              <select v-if="targetsBusiness" v-model="batchBusinessID" :aria-label="t('目标业务')">
+                <option disabled value="">{{ businesses.length ? t('选择业务') : t('当前空间没有业务') }}</option>
                 <option v-for="business in businesses" :key="business.id" :value="business.id">{{ business.name }}</option>
               </select>
-              <button :disabled="!resourceBatchAction || !matchedSelection.length || workspaceSwitching || (targetsBusiness && !batchBusinessID)" @click="applyResourceBatch(device.title)">{{ confirmingBatch ? '确认' : '' }}{{ resourceBatchAction ? batchActionLabels[resourceBatchAction] : '应用' }}（{{ matchedSelection.length }}）</button>
-              <button v-if="confirmingBatch" class="link" @click="confirmingBatch = false">取消</button>
-              <small v-if="confirmingBatch">此次修改对当前工作区成员生效。</small>
+              <button :disabled="!resourceBatchAction || !matchedSelection.length || workspaceSwitching || (targetsBusiness && !batchBusinessID)" @click="applyResourceBatch(device.title)">{{ t(confirmingBatch ? '确认{0}（{1}）' : '{0}（{1}）', resourceBatchAction ? batchActionLabels[resourceBatchAction] : t('应用'), matchedSelection.length) }}</button>
+              <button v-if="confirmingBatch" class="link" @click="confirmingBatch = false">{{ t('取消') }}</button>
+              <small v-if="confirmingBatch">{{ t('此次修改对当前工作区成员生效。') }}</small>
             </div>
             <div v-if="batchDevice === device.key || reviewDeviceOpen(device.key)" class="review-endpoints">
               <PortGroup v-for="cluster in (batchDevice === device.key || activeLabels.length || fullReviewDevices[device.key] ? device.groups : device.groups.slice(0, 5))" :key="cluster.key" :group="cluster" :status-label="resourceStatusLabel" :expanded="batchDevice === device.key || Boolean(activeLabels.length)" v-slot="{ resource }">
                 <article class="review-endpoint">
-                <input v-if="batchDevice === device.key" v-model="selectedRows" type="checkbox" :disabled="pendingReview.has('port:' + resource.id)" :aria-label="'选择 ' + reviewEndpoint(resource)" :value="'port:' + resource.id" />
-                <small v-if="pendingReview.has('port:' + resource.id)" role="status">处理中…</small>
+                <input v-if="batchDevice === device.key" v-model="selectedRows" type="checkbox" :disabled="pendingReview.has('port:' + resource.id)" :aria-label="t('选择 ') + reviewEndpoint(resource)" :value="'port:' + resource.id" />
+                <small v-if="pendingReview.has('port:' + resource.id)" role="status">{{ t('处理中…') }}</small>
                 <div>
-                  <button class="row-link" @click="showResource(resource)"><strong><span v-if="resource.favorite" aria-label="空间常用">★ </span>{{ resource.needs_review ? reviewEndpoint(resource) : resourceDisplayName(resource) }}</strong></button>
+                  <button class="row-link" @click="showResource(resource)"><strong><span v-if="resource.favorite" :aria-label="t('空间常用')">★ </span>{{ resource.needs_review ? reviewEndpoint(resource) : resourceDisplayName(resource) }}</strong></button>
                   <small>{{ !resource.needs_review && resource.tcp_port ? reviewEndpoint(resource) + ' · ' : '' }}{{ cluster.host ? hostListenerScope(resource) + ' · ' : cluster.total === 1 && resource.container_name ? resource.container_name + ' · ' : '' }}{{ resourceTypeLabel(resource) }} · {{ resourceStatusLabel(resource) }}<template v-if="resource.businesses.length"> · {{ resource.businesses.map(b => b.name).join('、') }}</template></small>
                 </div>
                 <div v-if="batchDevice !== device.key && !pendingReview.has('port:' + resource.id)" class="review-actions">
                   <button v-if="resourcePrimaryAction(resource)" @click="openResourceAction(resource)">{{ resourceActionLabel(resourcePrimaryAction(resource)) }}</button>
                   <details class="action-menu" @click="($event.target as HTMLElement).closest('button') && ($event.currentTarget as HTMLDetailsElement).removeAttribute('open')">
-                    <summary :aria-label="resourceDisplayName(resource) + ' 更多操作'">···</summary>
+                    <summary :aria-label="resourceDisplayName(resource) + t(' 更多操作')">···</summary>
                     <div>
-                      <button v-if="canManageWorkspace" @click="openBusinessAssignment(resource)">归属业务</button>
-                      <button v-if="canManageWorkspace" @click="openNaming(resource)">{{ resource.display_label ? '修改名称' : '设置名称' }}</button>
-                      <button v-if="canManageWorkspace" @click="setResourceFlags(resource, { favorite: !resource.favorite })">{{ resource.favorite ? '移出空间常用' : '加入空间常用' }}</button>
-                      <button v-if="canManageWorkspace" :disabled="workspaceSwitching" @click="changeReviewRows(['port:' + resource.id], resource.hidden, resourceDisplayName(resource))">{{ resource.hidden ? '恢复显示' : '隐藏' }}</button>
-                      <button @click="showResource(resource)">详情</button>
+                      <button v-if="canManageWorkspace" @click="openBusinessAssignment(resource)">{{ t('归属业务') }}</button>
+                      <button v-if="canManageWorkspace" @click="openNaming(resource)">{{ resource.display_label ? t('修改名称') : t('设置名称') }}</button>
+                      <button v-if="canManageWorkspace" @click="setResourceFlags(resource, { favorite: !resource.favorite })">{{ resource.favorite ? t('移出空间常用') : t('加入空间常用') }}</button>
+                      <button v-if="canManageWorkspace" :disabled="workspaceSwitching" @click="changeReviewRows(['port:' + resource.id], resource.hidden, resourceDisplayName(resource))">{{ resource.hidden ? t('恢复显示') : t('隐藏') }}</button>
+                      <button @click="showResource(resource)">{{ t('详情') }}</button>
                     </div>
                   </details>
                 </div>
               </article>
               </PortGroup>
-              <button v-if="batchDevice !== device.key && !activeLabels.length && device.groups.length > 5" class="link" @click="fullReviewDevices[device.key] = !fullReviewDevices[device.key]">{{ fullReviewDevices[device.key] ? '只看前 5 个' : '显示其余 ' + (device.groups.length - 5) + ' 项' }}</button>
+              <button v-if="batchDevice !== device.key && !activeLabels.length && device.groups.length > 5" class="link" @click="fullReviewDevices[device.key] = !fullReviewDevices[device.key]">{{ fullReviewDevices[device.key] ? t('只看前 5 个') : t('显示其余 ') + (device.groups.length - 5) + t(' 项') }}</button>
             </div>
           </article>
         </section>
         <div v-else-if="!resources.length" class="card empty">
-          <h2>还没有资源</h2>
+          <h2>{{ t('还没有资源') }}</h2>
           <template v-if="emptyWorkspace">
-            <p>{{ canManageWorkspace ? '接入服务器并安装 Agent 后，即可发现这台机器上的资源。' : '请联系空间 Owner 接入第一台服务器。' }}</p>
-            <button v-if="canManageWorkspace" @click="openAddServer">接入第一台服务器</button>
+            <p>{{ canManageWorkspace ? t('接入服务器并安装 Agent 后，即可发现这台机器上的资源。') : t('请联系空间 Owner 接入第一台服务器。') }}</p>
+            <button v-if="canManageWorkspace" @click="openAddServer">{{ t('接入第一台服务器') }}</button>
           </template>
           <template v-else>
-            <p>可在基础设施查看服务器是否在线，以及 Agent 最近的采集结果。</p>
-            <button class="secondary" @click="navigate('servers')">查看服务器</button>
+            <p>{{ t('可在基础设施查看服务器是否在线，以及 Agent 最近的采集结果。') }}</p>
+            <button class="secondary" @click="navigate('servers')">{{ t('查看服务器') }}</button>
           </template>
         </div>
         <div v-else-if="!directories[directory].length" class="card empty">
-          <h2>{{ directory === 'hidden' ? '没有已隐藏的资源' : '暂无可见资源' }}</h2>
+          <h2>{{ directory === 'hidden' ? t('没有已隐藏的资源') : t('暂无可见资源') }}</h2>
         </div>
-        <div v-else class="card empty"><h2>没有符合条件的资源</h2><button class="secondary" @click="clearResourceFilters">清除筛选</button></div>
+        <div v-else class="card empty"><h2>{{ t('没有符合条件的资源') }}</h2><button class="secondary" @click="clearResourceFilters">{{ t('清除筛选') }}</button></div>
       </template>
 
       <template v-else-if="currentView === 'component-detail' && selectedComponent">
-        <section class="detail-heading"><button class="back-button" @click="selectedBusiness ? showBusiness(selectedBusiness) : navigate('resources')">← {{ selectedBusiness?.name || '资源' }}</button><div class="detail-title resource-detail-title"><div><div><p>{{ resourceSubtitle(selectedComponent) }} · {{ resourceStatusLabel(selectedComponent) }}</p></div></div></div></section>
+        <section class="detail-heading"><button class="back-button" @click="selectedBusiness ? showBusiness(selectedBusiness) : navigate('resources')">← {{ selectedBusiness?.name || t('资源') }}</button><div class="detail-title resource-detail-title"><div><div><p>{{ resourceSubtitle(selectedComponent) }} · {{ resourceStatusLabel(selectedComponent) }}</p></div></div></div></section>
         <section class="settings-grid">
-          <article class="card settings-card resource-connect-card"><h2>连接</h2><div v-if="resourcePrimaryAction(selectedComponent)" class="business-service"><span><strong>{{ resourceActionLabel(resourcePrimaryAction(selectedComponent)) }}</strong><small>{{ selectedComponent.location_summary || '运行位置待确认' }}</small></span><button @click="openResourceAction(selectedComponent, selectedBusiness, resourceDetailNodeID)">{{ resourceActionLabel(resourcePrimaryAction(selectedComponent)) }}</button></div><p v-else class="muted">{{ resourceUnavailableLabel(selectedComponent) }}。请检查 Agent、资源运行状态和连接路径。</p><p v-if="selectedComponent.tcp_port" class="muted">发现端口不代表已连通；建立 Tunnel 后由 Agent 实际拨号验证。</p></article>
-          <article class="card settings-card"><p class="eyebrow">ACCESS POLICY</p><h2>访问保护</h2><p class="muted">Standard 保持现有登录体验；Protected 和 Sensitive 访问时需 Passkey 验证。更改策略也需要 Passkey。</p><label v-if="canManageWorkspace">策略<select :value="resourcePolicies[selectedComponent.id] || 'standard'" @change="onResourcePolicyChange(selectedComponent.id, $event)"><option value="standard">Standard</option><option value="protected">Protected</option><option value="sensitive">Sensitive</option></select></label><p v-else>{{ resourcePolicies[selectedComponent.id] || 'Standard' }}</p></article>
-          <article v-if="selectedComponent.kind === 'tcp'" class="card settings-card"><p class="eyebrow">HTTP WEB ACCESS</p><h2>浏览器访问</h2><p class="muted">{{ httpProfiles[selectedComponent.id] ? '已启用' : '未启用' }} · {{ selectedComponent.web_protocol === 'http/1.1' ? '已检测到 HTTP/1.1' : '尚未检测到 HTTP/1.1' }}。其他 TCP 服务继续使用本地 CLI Tunnel。</p><div class="page-actions"><button v-if="httpProfiles[selectedComponent.id] && selectedComponent.available_actions.includes('tcp')" @click="openHTTPResource(selectedComponent)">打开</button><button v-if="selectedComponent.available_actions.includes('tcp')" class="secondary" @click="openResourceCLI(selectedComponent, selectedBusiness)">CLI 连接</button><button v-if="httpProfiles[selectedComponent.id] && canManageWorkspace" class="secondary" @click="disableHTTPResource(selectedComponent)">停用 Web 访问</button><button v-else-if="!httpProfiles[selectedComponent.id] && canManageWorkspace && selectedComponent.available_actions.includes('tcp') && selectedComponent.web_protocol === 'http/1.1'" @click="enableAndOpenHTTPResource(selectedComponent)">启用并打开</button><button v-else-if="!httpProfiles[selectedComponent.id] && canManageWorkspace && selectedComponent.available_actions.includes('tcp')" class="secondary" @click="confirmHTTPResource(selectedComponent)">确认 HTTP 并启用</button></div><p v-if="!selectedComponent.available_actions.includes('tcp')" class="muted">当前目标不可连接，恢复在线后可打开。</p></article>
-          <article class="card settings-card"><p class="eyebrow">BUSINESSES</p><h2>归属业务</h2><button v-for="business in selectedComponent.businesses" :key="business.id" class="link" @click="showBusiness(businesses.find(item => item.id === business.id) || business)">{{ business.name }}</button><p v-if="!selectedComponent.businesses.length">未归属</p><button v-if="canManageWorkspace" class="secondary" @click="openBusinessAssignment(selectedComponent)">管理归属</button></article>
-          <article class="card settings-card"><p class="eyebrow">BASIC INFO</p><h2>基本信息</h2><div class="facts"><span>类型</span><strong>{{ resourceTypeLabel(selectedComponent) }}</strong><span>状态</span><strong>{{ resourceStatusLabel(selectedComponent) }}</strong><span>Workspace</span><strong>{{ activeWorkspace?.name || '当前 Workspace' }}</strong><span>运行位置</span><strong>{{ selectedComponent.location_summary || '尚未发现' }}<button v-for="placement in selectedComponent.placements.filter((item, index, all) => all.findIndex((other) => other.node_id === item.node_id) === index)" :key="placement.node_id" class="link" @click="openIngressNode(placement.node_id)">查看 {{ placement.node_name }} →</button></strong><span>连接方式</span><strong>{{ selectedComponent.available_actions.map(resourceActionLabel).join(' · ') || '暂无' }}</strong><span>发现状态</span><strong>{{ selectedComponent.discovery_state === 'MISSING' ? '已失联' : '已发现' }}{{ selectedComponent.last_discovered_at ? ' · ' + formatTime(selectedComponent.last_discovered_at) : '' }}</strong><span>来源</span><strong>{{ selectedComponent.source }}</strong><template v-if="selectedComponent.tcp_port"><span>TCP 端口</span><strong>{{ selectedComponent.tcp_port }}</strong><span>端口提示</span><strong>{{ selectedComponent.service_hint || '未知 TCP 服务' }}（仅按端口推断）</strong><span>协议识别</span><strong>{{ selectedComponent.web_protocol || '未识别为 HTTP/1.1' }}</strong><span>发现依据</span><strong>{{ endpointEvidenceLabel(selectedComponent) }}{{ selectedComponent.listen_address ? ' · ' + selectedComponent.listen_address : '' }}</strong><span>容器</span><strong>{{ selectedComponent.container_name || '无' }}</strong><span>镜像</span><strong>{{ selectedComponent.container_image || '无' }}</strong><span>Docker 网络</span><strong>{{ selectedComponent.container_network_mode || '未记录' }}</strong><span>Compose</span><strong>{{ [selectedComponent.compose_project, selectedComponent.compose_service].filter(Boolean).join(' / ') || '无' }}</strong></template></div><details class="connection-details"><summary>高级信息</summary><div class="facts"><span>Resource ID</span><strong class="mono">{{ selectedComponent.id }}</strong><span>标识</span><strong class="mono">{{ selectedComponent.slug }}</strong></div><div v-for="placement in selectedComponent.placements" :key="placement.id" class="facts"><span>Node / Agent</span><strong>{{ placement.node_name }}</strong><span>运行状态</span><strong>{{ placement.status }}</strong><span>位置记录更新</span><strong>{{ formatTime(placement.updated_at) }}</strong><span>连接路径</span><strong>{{ placementDialLabel(placement.dial_strategy) }}</strong><span>Runtime</span><strong>{{ placement.runtime_type }}<template v-if="placement.runtime_ref"> · {{ placement.runtime_ref }}</template></strong><span>Placement ID</span><strong class="mono">{{ placement.id }}</strong></div><p v-if="!selectedComponent.placements.length" class="muted">尚无运行位置记录。</p></details></article>
+          <article class="card settings-card resource-connect-card"><h2>{{ t('连接') }}</h2><div v-if="resourcePrimaryAction(selectedComponent)" class="business-service"><span><strong>{{ resourceActionLabel(resourcePrimaryAction(selectedComponent)) }}</strong><small>{{ selectedComponent.location_summary || t('运行位置待确认') }}</small></span><button @click="openResourceAction(selectedComponent, selectedBusiness, resourceDetailNodeID)">{{ resourceActionLabel(resourcePrimaryAction(selectedComponent)) }}</button></div><p v-else class="muted">{{ resourceUnavailableLabel(selectedComponent) }}{{ t('。请检查 Agent、资源运行状态和连接路径。') }}</p><p v-if="selectedComponent.tcp_port" class="muted">{{ t('发现端口不代表已连通；建立 Tunnel 后由 Agent 实际拨号验证。') }}</p></article>
+          <article class="card settings-card"><p class="eyebrow">{{ t('访问策略') }}</p><h2>{{ t('访问保护') }}</h2><p class="muted">{{ t('Standard 保持现有登录体验；Protected 和 Sensitive 访问时需 Passkey 验证。更改策略也需要 Passkey。') }}</p><label v-if="canManageWorkspace">{{ t('策略') }}<select :value="resourcePolicies[selectedComponent.id] || 'standard'" @change="onResourcePolicyChange(selectedComponent.id, $event)"><option value="standard">Standard</option><option value="protected">Protected</option><option value="sensitive">Sensitive</option></select></label><p v-else>{{ resourcePolicies[selectedComponent.id] || 'Standard' }}</p></article>
+          <article v-if="selectedComponent.kind === 'tcp'" class="card settings-card"><p class="eyebrow">{{ t('HTTP 网页访问') }}</p><h2>{{ t('浏览器访问') }}</h2><p class="muted">{{ httpProfiles[selectedComponent.id] ? t('已启用') : t('未启用') }} · {{ selectedComponent.web_protocol === 'http/1.1' ? t('已检测到 HTTP/1.1') : t('尚未检测到 HTTP/1.1') }}{{ t('。其他 TCP 服务继续使用本地 CLI Tunnel。') }}</p><div class="page-actions"><button v-if="httpProfiles[selectedComponent.id] && selectedComponent.available_actions.includes('tcp')" @click="openHTTPResource(selectedComponent)">{{ t('打开') }}</button><button v-if="selectedComponent.available_actions.includes('tcp')" class="secondary" @click="openResourceCLI(selectedComponent, selectedBusiness)">{{ t('CLI 连接') }}</button><button v-if="httpProfiles[selectedComponent.id] && canManageWorkspace" class="secondary" @click="disableHTTPResource(selectedComponent)">{{ t('停用 Web 访问') }}</button><button v-else-if="!httpProfiles[selectedComponent.id] && canManageWorkspace && selectedComponent.available_actions.includes('tcp') && selectedComponent.web_protocol === 'http/1.1'" @click="enableAndOpenHTTPResource(selectedComponent)">{{ t('启用并打开') }}</button><button v-else-if="!httpProfiles[selectedComponent.id] && canManageWorkspace && selectedComponent.available_actions.includes('tcp')" class="secondary" @click="confirmHTTPResource(selectedComponent)">{{ t('确认 HTTP 并启用') }}</button></div><p v-if="!selectedComponent.available_actions.includes('tcp')" class="muted">{{ t('当前目标不可连接，恢复在线后可打开。') }}</p></article>
+          <article class="card settings-card"><p class="eyebrow">{{ t('业务清单') }}</p><h2>{{ t('归属业务') }}</h2><button v-for="business in selectedComponent.businesses" :key="business.id" class="link" @click="showBusiness(businesses.find(item => item.id === business.id) || business)">{{ business.name }}</button><p v-if="!selectedComponent.businesses.length">{{ t('未归属') }}</p><button v-if="canManageWorkspace" class="secondary" @click="openBusinessAssignment(selectedComponent)">{{ t('管理归属') }}</button></article>
+          <article class="card settings-card"><h2>{{ t('基本信息') }}</h2><div class="facts"><span>{{ t('类型') }}</span><strong>{{ resourceTypeLabel(selectedComponent) }}</strong><span>{{ t('状态') }}</span><strong>{{ resourceStatusLabel(selectedComponent) }}</strong><span>Workspace</span><strong>{{ activeWorkspace?.name || t('当前 Workspace') }}</strong><span>{{ t('运行位置') }}</span><strong>{{ selectedComponent.location_summary || t('尚未发现') }}<button v-for="placement in selectedComponent.placements.filter((item, index, all) => all.findIndex((other) => other.node_id === item.node_id) === index)" :key="placement.node_id" class="link" @click="openIngressNode(placement.node_id)">{{ t('查看') }} {{ placement.node_name }} →</button></strong><span>{{ t('连接方式') }}</span><strong>{{ selectedComponent.available_actions.map(resourceActionLabel).join(' · ') || t('暂无') }}</strong><span>{{ t('发现状态') }}</span><strong>{{ selectedComponent.discovery_state === 'MISSING' ? t('已失联') : t('已发现') }}{{ selectedComponent.last_discovered_at ? ' · ' + formatTime(selectedComponent.last_discovered_at) : '' }}</strong><span>{{ t('来源') }}</span><strong>{{ selectedComponent.source }}</strong><template v-if="selectedComponent.tcp_port"><span>{{ t('TCP 端口') }}</span><strong>{{ selectedComponent.tcp_port }}</strong><span>{{ t('端口提示') }}</span><strong>{{ selectedComponent.service_hint || t('未知 TCP 服务') }}{{ t('（仅按端口推断）') }}</strong><span>{{ t('协议识别') }}</span><strong>{{ selectedComponent.web_protocol || t('未识别为 HTTP/1.1') }}</strong><span>{{ t('发现依据') }}</span><strong>{{ endpointEvidenceLabel(selectedComponent) }}{{ selectedComponent.listen_address ? ' · ' + selectedComponent.listen_address : '' }}</strong><span>{{ t('容器') }}</span><strong>{{ selectedComponent.container_name || t('无') }}</strong><span>{{ t('镜像') }}</span><strong>{{ selectedComponent.container_image || t('无') }}</strong><span>{{ t('Docker 网络') }}</span><strong>{{ selectedComponent.container_network_mode || t('未记录') }}</strong><span>Compose</span><strong>{{ [selectedComponent.compose_project, selectedComponent.compose_service].filter(Boolean).join(' / ') || t('无') }}</strong></template></div><details class="connection-details"><summary>{{ t('高级信息') }}</summary><div class="facts"><span>Resource ID</span><strong class="mono">{{ selectedComponent.id }}</strong><span>{{ t('标识') }}</span><strong class="mono">{{ selectedComponent.slug }}</strong></div><div v-for="placement in selectedComponent.placements" :key="placement.id" class="facts"><span>Node / Agent</span><strong>{{ placement.node_name }}</strong><span>{{ t('运行状态') }}</span><strong>{{ placement.status }}</strong><span>{{ t('位置记录更新') }}</span><strong>{{ formatTime(placement.updated_at) }}</strong><span>{{ t('连接路径') }}</span><strong>{{ placementDialLabel(placement.dial_strategy) }}</strong><span>Runtime</span><strong>{{ placement.runtime_type }}<template v-if="placement.runtime_ref"> · {{ placement.runtime_ref }}</template></strong><span>Placement ID</span><strong class="mono">{{ placement.id }}</strong></div><p v-if="!selectedComponent.placements.length" class="muted">{{ t('尚无运行位置记录。') }}</p></details></article>
         </section>
         <details v-if="canManageWorkspace" class="card resource-management">
-          <summary>管理资源</summary>
-          <div class="page-actions"><button class="secondary" @click="setResourceFlags(selectedComponent, { favorite: !selectedComponent.favorite })">{{ selectedComponent.favorite ? '取消收藏' : '收藏' }}</button><button class="secondary" @click="setResourceFlags(selectedComponent, { hidden: !selectedComponent.hidden })">{{ selectedComponent.hidden ? '恢复显示' : '隐藏' }}</button><button class="secondary" @click="openResourceEdit(selectedComponent)">编辑</button><button v-if="!selectedComponent.auto_discovered && selectedComponent.source !== 'builtin'" class="danger-button" @click="removeResource(selectedComponent)">移除</button></div>
-          <p class="muted">移除后会停止管理此资源，实际服务和数据将保留。</p>
+          <summary>{{ t('管理资源') }}</summary>
+          <div class="page-actions"><button class="secondary" @click="setResourceFlags(selectedComponent, { favorite: !selectedComponent.favorite })">{{ selectedComponent.favorite ? t('取消收藏') : t('收藏') }}</button><button class="secondary" @click="setResourceFlags(selectedComponent, { hidden: !selectedComponent.hidden })">{{ selectedComponent.hidden ? t('恢复显示') : t('隐藏') }}</button><button class="secondary" @click="openResourceEdit(selectedComponent)">{{ t('编辑') }}</button><button v-if="!selectedComponent.auto_discovered && selectedComponent.source !== 'builtin'" class="danger-button" @click="removeResource(selectedComponent)">{{ t('移除') }}</button></div>
+          <p class="muted">{{ t('移除后会停止管理此资源，实际服务和数据将保留。') }}</p>
         </details>
       </template>
 
       <template v-else-if="currentView === 'servers' || currentView === 'ingress'">
-        <section class="page-heading"><div><p>查看已接入 Noderivo 的服务器、承载资源和自动发现的访问入口。</p></div><button v-if="canManageWorkspace && currentView === 'servers'" data-testid="add-server" @click="openAddServer">＋ 接入服务器</button></section>
-        <nav class="detail-tabs" aria-label="基础设施视图">
-          <button :class="{active: currentView === 'servers'}" :aria-pressed="currentView === 'servers'" @click="navigate('servers')">服务器 <span>{{ nodes.length }}</span></button>
-          <button :class="{active: currentView === 'ingress'}" :aria-pressed="currentView === 'ingress'" @click="navigate('ingress')">对外入口 <span>{{ businessSystems.length }} 组</span></button>
+        <section class="page-heading"><div><p>{{ t('查看已接入 Noderivo 的服务器、承载资源和自动发现的访问入口。') }}</p></div><button v-if="canManageWorkspace && currentView === 'servers'" data-testid="add-server" @click="openAddServer">{{ t('＋ 接入服务器') }}</button></section>
+        <nav class="detail-tabs" :aria-label="t('基础设施视图')">
+          <button :class="{active: currentView === 'servers'}" :aria-pressed="currentView === 'servers'" @click="navigate('servers')">{{ t('服务器') }} <span>{{ nodes.length }}</span></button>
+          <button :class="{active: currentView === 'ingress'}" :aria-pressed="currentView === 'ingress'" @click="navigate('ingress')">{{ t('对外入口') }} <span>{{ businessSystems.length }} {{ t('组') }}</span></button>
         </nav>
         <template v-if="currentView === 'servers'">
 
         <section v-if="overview" class="status-summary card">
-          <div><strong>{{ overview.nodes }}</strong><span>服务器</span></div>
-          <div class="healthy"><strong>{{ overview.online_nodes }}</strong><span>状态正常</span></div>
-          <div :class="{ warning: overview.offline_nodes }"><strong>{{ overview.offline_nodes }}</strong><span>暂时离线</span></div>
-          <div :class="{ warning: overview.unknown_nodes }"><strong>{{ overview.unknown_nodes }}</strong><span>等待接入</span></div>
+          <div><strong>{{ overview.nodes }}</strong><span>{{ t('服务器') }}</span></div>
+          <div class="healthy"><strong>{{ overview.online_nodes }}</strong><span>{{ t('状态正常') }}</span></div>
+          <div :class="{ warning: overview.offline_nodes }"><strong>{{ overview.offline_nodes }}</strong><span>{{ t('暂时离线') }}</span></div>
+          <div :class="{ warning: overview.unknown_nodes }"><strong>{{ overview.unknown_nodes }}</strong><span>{{ t('等待接入') }}</span></div>
         </section>
 
-        <button v-if="problems.length" class="issue-callout" @click="navigate('issues')"><span><strong>{{ problems.length }} 项需要处理</strong><small>查看异常服务器和建议操作</small></span><b>查看 →</b></button>
+        <button v-if="problems.length" class="issue-callout" @click="navigate('issues')"><span><strong>{{ problems.length }} {{ t('项需要处理') }}</strong><small>{{ t('查看异常服务器和建议操作') }}</small></span><b>{{ t('查看 →') }}</b></button>
 
-        <div v-if="nodes.length" class="node-filters"><input v-model="nodeQuery" type="search" placeholder="搜索名称、Hostname 或 IP" /><select v-model="nodeFilter"><option value="all">全部服务器</option><option value="traffic-ingress">公网入口</option><option value="network-gateway">网络连接</option><option value="controller">控制服务</option><option value="application">应用</option><option value="database">数据库</option><option value="protected">受保护服务器</option><option value="upgrade">Agent 待升级</option></select></div>
+        <div v-if="nodes.length" class="node-filters"><input v-model="nodeQuery" type="search" :placeholder="t('搜索名称、Hostname 或 IP')" /><select v-model="nodeFilter"><option value="all">{{ t('全部服务器') }}</option><option value="traffic-ingress">{{ t('公网入口') }}</option><option value="network-gateway">{{ t('网络连接') }}</option><option value="controller">{{ t('控制服务') }}</option><option value="application">{{ t('应用') }}</option><option value="database">{{ t('数据库') }}</option><option value="protected">{{ t('受保护服务器') }}</option><option value="upgrade">{{ t('Agent 待升级') }}</option></select></div>
 
         <section class="server-list">
-          <div v-if="nodes.length === 0" class="card empty"><div class="empty-icon">＋</div><h2>还没有服务器</h2><p>{{ canManageWorkspace ? '给服务器起个名字，然后在目标机器上安装 Agent。' : '当前 Workspace 尚未接入服务器；资源仍可从“资源”页查看。' }}</p><button v-if="canManageWorkspace" @click="openAddServer">接入服务器</button><button v-else @click="navigate('resources')">查看资源</button></div>
-          <div v-else-if="filteredNodes.length === 0" class="card empty compact"><h2>没有匹配的服务器</h2><p>尝试修改搜索内容或筛选条件。</p></div>
+          <div v-if="nodes.length === 0" class="card empty"><div class="empty-icon">＋</div><h2>{{ t('还没有服务器') }}</h2><p>{{ canManageWorkspace ? t('给服务器起个名字，然后在目标机器上安装 Agent。') : t('当前 Workspace 尚未接入服务器；资源仍可从“资源”页查看。') }}</p><button v-if="canManageWorkspace" @click="openAddServer">{{ t('接入服务器') }}</button><button v-else @click="navigate('resources')">{{ t('查看资源') }}</button></div>
+          <div v-else-if="filteredNodes.length === 0" class="card empty compact"><h2>{{ t('没有匹配的服务器') }}</h2><p>{{ t('尝试修改搜索内容或筛选条件。') }}</p></div>
           <article v-for="node in filteredNodes" v-else :key="node.id" class="card server-row">
-            <button class="server-identity" @click="showDetail(node)"><span :class="['server-state-dot', node.status.toLowerCase()]"></span><span><strong>{{ node.name }}</strong><small v-if="node.hostname && node.hostname !== node.name" class="mono">{{ node.hostname }}</small><small v-else>{{ node.purpose || node.suggested_purpose || '服务器' }}</small></span></button>
-            <div class="server-network"><span><small>主要地址</small><strong class="mono">{{ node.local_network.primary_address?.address || '—' }}</strong></span><span><small>公网来源</small><strong class="mono">{{ node.observed_source?.address || '—' }}</strong></span></div>
+            <button class="server-identity" @click="showDetail(node)"><span :class="['server-state-dot', node.status.toLowerCase()]"></span><span><strong>{{ node.name }}</strong><small v-if="node.hostname && node.hostname !== node.name" class="mono">{{ node.hostname }}</small><small v-else>{{ node.purpose || suggestedPurpose(node) || t('服务器') }}</small></span></button>
+            <div class="server-network"><span><small>{{ t('主要地址') }}</small><strong class="mono">{{ node.local_network.primary_address?.address || '—' }}</strong></span><span><small>{{ t('公网来源') }}</small><strong class="mono">{{ node.observed_source?.address || '—' }}</strong></span></div>
             <div class="server-meta"><strong>{{ systemLabel(node) }}</strong><small>{{ freshness(node.local_network.observed_at) }}</small></div>
-            <div class="server-state"><span :class="['status', node.status.toLowerCase()]"><i></i>{{ statusLabel(node) }}</span><small>Agent {{ node.agent_version || '未安装' }}</small><small>{{ nodeResourceCount(node.id) }} 个资源</small></div>
+            <div class="server-state"><span :class="['status', node.status.toLowerCase()]"><i></i>{{ statusLabel(node) }}</span><small>Agent {{ node.agent_version || t('未安装') }}</small><small>{{ nodeResourceCount(node.id) }} {{ t('个资源') }}</small></div>
             <div class="server-primary-action">
-              <button v-if="node.status === 'UNKNOWN' && canManageWorkspace" @click="continueInstall(node)">继续安装</button>
-              <button v-else class="secondary" @click="showDetail(node)">查看详情</button>
-              <details v-if="canManageWorkspace" class="action-menu"><summary aria-label="更多操作">···</summary><div><button @click="showDetail(node)">查看详情</button><button @click="edit(node)">编辑信息</button><button class="danger" @click="removeNode(node)">删除服务器</button></div></details>
+              <button v-if="node.status === 'UNKNOWN' && canManageWorkspace" @click="continueInstall(node)">{{ t('继续安装') }}</button>
+              <button v-else class="secondary" @click="showDetail(node)">{{ t('查看详情') }}</button>
+              <details v-if="canManageWorkspace" class="action-menu"><summary :aria-label="t('更多操作')">···</summary><div><button @click="showDetail(node)">{{ t('查看详情') }}</button><button @click="edit(node)">{{ t('编辑信息') }}</button><button class="danger" @click="removeNode(node)">{{ t('删除服务器') }}</button></div></details>
             </div>
           </article>
         </section>
         </template>
-        <section v-else class="ingress-directory" aria-label="对外入口">
-          <input v-if="businessSystems.length" v-model="ingressQuery" type="search" aria-label="搜索对外入口" placeholder="搜索域名、服务器或上游地址" />
+        <section v-else class="ingress-directory" :aria-label="t('对外入口')">
+          <input v-if="businessSystems.length" v-model="ingressQuery" type="search" :aria-label="t('搜索对外入口')" :placeholder="t('搜索域名、服务器或上游地址')" />
           <article v-for="group in ingressGroups" :key="group.id" class="card settings-card ingress-group">
             <h2>{{ group.name }}</h2>
             <p v-if="group.name_source === 'manual'" class="mono">{{ group.domains.join(' · ') }}</p>
-            <div class="ingress-machines"><span>所在服务器</span>
+            <div class="ingress-machines"><span>{{ t('所在服务器') }}</span>
               <button v-for="node in group.nodes" :key="node.id" class="link" @click="showIngressRoutes(node.id)">{{ node.name }}</button>
             </div>
             <details class="business-entrypoints">
-              <summary>查看路由（{{ group.entry_points.length }} 个域名）</summary>
+              <summary>{{ t('查看路由（') }}{{ group.entry_points.length }} {{ t('个域名）') }}</summary>
               <div v-for="entry in group.entry_points" :key="entry.entry_key">
                 <strong>{{ entry.domain }}</strong>
-                <span v-if="entry.redirects?.length">跳转 → {{ entry.redirects.join(' · ') }}</span>
-                <span v-if="entry.upstreams.length">代理 → {{ entry.upstreams.join(' · ') }}</span>
-                <span v-if="!entry.redirects?.length && !entry.upstreams.length">上游未采集</span>
+                <span v-if="entry.redirects?.length">{{ t('跳转 →') }} {{ entry.redirects.join(' · ') }}</span>
+                <span v-if="entry.upstreams.length">{{ t('代理 →') }} {{ entry.upstreams.join(' · ') }}</span>
+                <span v-if="!entry.redirects?.length && !entry.upstreams.length">{{ t('上游未采集') }}</span>
                 <small>{{ ingressObservation(entry.entry_key) }}</small>
               </div>
-              <button v-if="canManageWorkspace" class="link" @click="editIngressGroup(group)">整理入口分组</button>
+              <button v-if="canManageWorkspace" class="link" @click="editIngressGroup(group)">{{ t('整理入口分组') }}</button>
             </details>
           </article>
           <div v-if="!ingressGroups.length" class="card empty compact">
-            <h2>{{ businessSystems.length ? '没有匹配的对外入口' : '尚未发现对外入口' }}</h2>
-            <button v-if="businessSystems.length" class="secondary" @click="ingressQuery = ''">清除搜索</button>
-            <p v-else>Agent 采集到的反向代理域名和路由会显示在这里。</p>
+            <h2>{{ businessSystems.length ? t('没有匹配的对外入口') : t('尚未发现对外入口') }}</h2>
+            <button v-if="businessSystems.length" class="secondary" @click="ingressQuery = ''">{{ t('清除搜索') }}</button>
+            <p v-else>{{ t('Agent 采集到的反向代理域名和路由会显示在这里。') }}</p>
           </div>
         </section>
       </template>
 
       <template v-else-if="currentView === 'services'">
         <section class="page-heading">
-          <div><button class="back-button" @click="navigate('resources')">← 返回资源</button><p>按设备查看候选服务，确认是否纳管或关联已有资源。</p></div>
-          <button class="secondary" :disabled="servicesLoading" @click="loadBusinessCatalog">{{ servicesLoading ? '刷新中…' : '刷新' }}</button>
+          <div><button class="back-button" @click="navigate('resources')">{{ t('← 返回资源') }}</button><p>{{ t('按设备查看候选服务，确认是否纳管或关联已有资源。') }}</p></div>
+          <button class="secondary" :disabled="servicesLoading" @click="loadBusinessCatalog">{{ servicesLoading ? t('刷新中…') : t('刷新') }}</button>
         </section>
-        <div class="resource-access-filters" role="group" aria-label="发现范围">
+        <div class="resource-access-filters" role="group" :aria-label="t('发现范围')">
           <button v-for="(name, key) in discoveryViews" :key="key" :class="{ active: discoveryView === key }" :aria-pressed="discoveryView === key" @click="openCandidates(key)">{{ name }} ({{ discoveryCounts[key] }})</button>
         </div>
         <div class="discovery-tools">
-          <input v-model="discoveryQuery" type="search" aria-label="搜索发现项" placeholder="搜索设备、名称、地址或端口" />
-          <button v-if="discoveryView === 'ignored'" class="link" @click="openResourceDirectory('hidden')">查看已隐藏资源 →</button>
+          <input v-model="discoveryQuery" type="search" :aria-label="t('搜索发现项')" :placeholder="t('搜索设备、名称、地址或端口')" />
+          <button v-if="discoveryView === 'ignored'" class="link" @click="openResourceDirectory('hidden')">{{ t('查看已隐藏资源 →') }}</button>
         </div>
-        <p v-if="resourceLoadError" class="error" role="alert">发现数据加载失败：{{ resourceLoadError }}</p>
-        <p v-if="servicesLoading && !discoveryCounts[discoveryView]" role="status">正在读取发现…</p>
+        <p v-if="resourceLoadError" class="error" role="alert">{{ t('发现数据加载失败：') }}{{ displayMessage(resourceLoadError) }}</p>
+        <p v-if="servicesLoading && !discoveryCounts[discoveryView]" role="status">{{ t('正在读取发现…') }}</p>
         <section v-else-if="discoveryDevices.length" class="resource-groups">
           <article v-for="device in discoveryDevices" :key="device.id" class="card review-device">
             <div class="review-heading-actions">
               <button class="review-device-heading" :disabled="batchDevice === device.id" :aria-expanded="batchDevice === device.id || discoveryDeviceOpen(device.id)" @click="discoveryExpanded[device.id] = !discoveryDeviceOpen(device.id)">
-              <strong>{{ device.name }}</strong><small>{{ device.count }} 项{{ discoveryViews[discoveryView] }}</small><span aria-hidden="true">{{ batchDevice === device.id || discoveryDeviceOpen(device.id) ? '▾' : '▸' }}</span>
+              <strong>{{ device.name }}</strong><small>{{ device.count }} {{ t('项') }}{{ discoveryViews[discoveryView] }}</small><span aria-hidden="true">{{ batchDevice === device.id || discoveryDeviceOpen(device.id) ? '▾' : '▸' }}</span>
             </button>
-              <button v-if="canManageWorkspace" class="link" @click="toggleBatch(device.id)">{{ batchDevice === device.id ? '退出整理' : '批量整理' }}</button>
+              <button v-if="canManageWorkspace" class="link" @click="toggleBatch(device.id)">{{ batchDevice === device.id ? t('退出整理') : t('批量整理') }}</button>
             </div>
             <div v-if="batchDevice === device.id" class="batch-tools">
-              <label><input type="checkbox" :disabled="!selectableRows.length" :checked="selectableRows.length > 0 && matchedSelection.length === selectableRows.length" :indeterminate="matchedSelection.length > 0 && matchedSelection.length < selectableRows.length" @change="selectedRows = matchedSelection.length === selectableRows.length ? [] : [...selectableRows]" />全选本组可选的 {{ selectableRows.length }} 项</label>
-              <button :disabled="!matchedSelection.length || workspaceSwitching" @click="changeReviewRows(matchedSelection, restoringBatch, device.name, true)">{{ (confirmingBatch ? '确认' : '') + (restoringBatch ? '恢复所选' : '忽略所选') + '（' + matchedSelection.length + '）' }}</button>
-              <button v-if="confirmingBatch" class="link" @click="confirmingBatch = false">取消</button>
-              <small v-if="confirmingBatch">此次修改对当前工作区成员生效。</small>
+              <label><input type="checkbox" :disabled="!selectableRows.length" :checked="selectableRows.length > 0 && matchedSelection.length === selectableRows.length" :indeterminate="matchedSelection.length > 0 && matchedSelection.length < selectableRows.length" @change="selectedRows = matchedSelection.length === selectableRows.length ? [] : [...selectableRows]" />{{ t('全选本组可选的') }} {{ selectableRows.length }} {{ t('项') }}</label>
+              <button :disabled="!matchedSelection.length || workspaceSwitching" @click="changeReviewRows(matchedSelection, restoringBatch, device.name, true)">{{ t(confirmingBatch ? '确认{0}（{1}）' : '{0}（{1}）', restoringBatch ? t('恢复所选') : t('忽略所选'), matchedSelection.length) }}</button>
+              <button v-if="confirmingBatch" class="link" @click="confirmingBatch = false">{{ t('取消') }}</button>
+              <small v-if="confirmingBatch">{{ t('此次修改对当前工作区成员生效。') }}</small>
             </div>
             <div v-if="batchDevice === device.id || discoveryDeviceOpen(device.id)" class="review-endpoints">
               <article v-for="candidate in device.candidates" :key="'candidate:' + candidate.id" class="review-endpoint">
-                <input v-if="batchDevice === device.id" v-model="selectedRows" type="checkbox" :disabled="pendingReview.has('candidate:' + candidate.id)" :aria-label="'选择 ' + (candidate.suggested_name || candidate.endpoint_host || candidate.id)" :value="'candidate:' + candidate.id" />
-                <small v-if="pendingReview.has('candidate:' + candidate.id)" role="status">处理中…</small>
+                <input v-if="batchDevice === device.id" v-model="selectedRows" type="checkbox" :disabled="pendingReview.has('candidate:' + candidate.id)" :aria-label="t('选择 ') + (candidate.suggested_name || candidate.endpoint_host || candidate.id)" :value="'candidate:' + candidate.id" />
+                <small v-if="pendingReview.has('candidate:' + candidate.id)" role="status">{{ t('处理中…') }}</small>
                 <div>
                   <strong>{{ candidate.suggested_name || candidate.internal_host || candidate.endpoint_host || candidate.type }}</strong>
-                  <small>候选服务 · {{ candidate.type === 'postgres' ? 'PostgreSQL' : candidate.type }} · {{ candidate.endpoint_host }} · {{ candidate.endpoint_port }}/TCP · {{ candidate.runtime_type === 'docker' ? 'Docker 容器' : '系统服务' }}</small>
-                  <small>{{ candidateIsCurrent(candidate) ? candidateStatusLabel(candidate.status) : '历史发现' }} · 最近发现 {{ formatTime(candidate.last_seen_at) }}</small>
+                  <small>{{ t('候选服务 ·') }} {{ candidate.type === 'postgres' ? 'PostgreSQL' : candidate.type }} · {{ candidate.endpoint_host }} · {{ candidate.endpoint_port }}/TCP · {{ candidate.runtime_type === 'docker' ? t('Docker 容器') : t('系统服务') }}</small>
+                  <small>{{ candidateIsCurrent(candidate) ? candidateStatusLabel(candidate.status) : t('历史发现') }} {{ t('· 最近发现') }} {{ formatTime(candidate.last_seen_at) }}</small>
                 </div>
                 <div v-if="canManageWorkspace && batchDevice !== device.id && !pendingReview.has('candidate:' + candidate.id)" class="review-actions">
-                  <button v-if="discoveryView === 'current'" :disabled="!candidateIsCurrent(candidate)" @click="openClassification(candidate)">纳入管理</button>
-                  <button v-if="discoveryView !== 'ignored'" class="secondary" :disabled="workspaceSwitching" @click="changeReviewRows(['candidate:' + candidate.id], false, candidate.suggested_name || candidate.endpoint_host || candidate.id)">忽略</button>
-                  <button v-else :disabled="workspaceSwitching" @click="changeReviewRows(['candidate:' + candidate.id], true, candidate.suggested_name || candidate.endpoint_host || candidate.id)">恢复</button>
+                  <button v-if="discoveryView === 'current'" :disabled="!candidateIsCurrent(candidate)" @click="openClassification(candidate)">{{ t('纳入管理') }}</button>
+                  <button v-if="discoveryView !== 'ignored'" class="secondary" :disabled="workspaceSwitching" @click="changeReviewRows(['candidate:' + candidate.id], false, candidate.suggested_name || candidate.endpoint_host || candidate.id)">{{ t('忽略') }}</button>
+                  <button v-else :disabled="workspaceSwitching" @click="changeReviewRows(['candidate:' + candidate.id], true, candidate.suggested_name || candidate.endpoint_host || candidate.id)">{{ t('恢复') }}</button>
                 </div>
               </article>
-              <button v-if="batchDevice !== device.id && !discoveryQuery.trim() && device.count > 2" class="link" @click="discoveryFull[device.id] = !discoveryFull[device.id]">{{ discoveryFull[device.id] ? '收起更多线索' : '查看其余 ' + (device.count - 2) + ' 项' }}</button>
+              <button v-if="batchDevice !== device.id && !discoveryQuery.trim() && device.count > 2" class="link" @click="discoveryFull[device.id] = !discoveryFull[device.id]">{{ discoveryFull[device.id] ? t('收起更多线索') : t('查看其余 ') + (device.count - 2) + t(' 项') }}</button>
             </div>
           </article>
         </section>
         <div v-else-if="!resourceLoadError" class="card empty compact">
-          <h2>{{ discoveryCounts[discoveryView] ? '没有匹配的发现项' : '暂无' + discoveryViews[discoveryView] + '项' }}</h2>
-          <button v-if="discoveryQuery" class="link" @click="discoveryQuery = ''">清除搜索</button>
-          <p v-else-if="discoveryView === 'current' && discoveryLists.history.length">此前的候选记录可在“历史发现”查看。</p>
-          <p v-else-if="!discoveryCounts.current && !discoveryCounts.history && !discoveryCounts.ignored">当前空间没有候选记录。自动识别的端口可在资源清单中查看。</p>
+          <h2>{{ discoveryCounts[discoveryView] ? t('没有匹配的发现项') : t('暂无{0}项', discoveryViews[discoveryView]) }}</h2>
+          <button v-if="discoveryQuery" class="link" @click="discoveryQuery = ''">{{ t('清除搜索') }}</button>
+          <p v-else-if="discoveryView === 'current' && discoveryLists.history.length">{{ t('此前的候选记录可在“历史发现”查看。') }}</p>
+          <p v-else-if="!discoveryCounts.current && !discoveryCounts.history && !discoveryCounts.ignored">{{ t('当前空间没有候选记录。自动识别的端口可在资源清单中查看。') }}</p>
         </div>
       </template>
 
       <template v-else-if="currentView === 'issues'">
-        <section class="page-heading"><div><p>这里会告诉你发生了什么、可能影响什么，以及建议下一步怎么做。</p></div></section>
-        <section v-if="problems.length" class="issue-list"><article v-for="problem in problems" :key="problem.id" class="card issue-row"><span :class="['severity-mark', problem.severity.toLowerCase()]">!</span><div><strong>{{ problem.message }}</strong><small>{{ problem.node_name }} · {{ problem.workload_name || problem.resource_key || problemLabel(problem.type) }}</small></div><span>{{ problem.acknowledged_at ? '已知悉 · 故障仍在' : '待处理' }}</span><button class="secondary" @click="setProblemAcknowledged(problem)">{{ problem.acknowledged_at ? '取消知悉' : '标记已知悉' }}</button><button class="secondary" @click="openProblem(problem)">查看服务器</button></article></section>
-        <div v-else class="card empty compact"><div class="success-mark">✓</div><h2>目前一切正常</h2><p>业务运行环境没有发现需要你处理的问题。</p></div>
+        <section class="page-heading"><div><p>{{ t('这里会告诉你发生了什么、可能影响什么，以及建议下一步怎么做。') }}</p></div></section>
+        <section v-if="problems.length" class="issue-list"><article v-for="problem in problems" :key="problem.id" class="card issue-row"><span :class="['severity-mark', problem.severity.toLowerCase()]">!</span><div><strong>{{ controllerText(problem.message) }}</strong><small>{{ problem.node_name }} · {{ problem.workload_name || problem.resource_key || problemLabel(problem.type) }}</small></div><span>{{ problem.acknowledged_at ? t('已知悉 · 故障仍在') : t('待处理') }}</span><button class="secondary" @click="setProblemAcknowledged(problem)">{{ problem.acknowledged_at ? t('取消知悉') : t('标记已知悉') }}</button><button class="secondary" @click="openProblem(problem)">{{ t('查看服务器') }}</button></article></section>
+        <div v-else class="card empty compact"><div class="success-mark">✓</div><h2>{{ t('目前一切正常') }}</h2><p>{{ t('业务运行环境没有发现需要你处理的问题。') }}</p></div>
       </template>
 
       <template v-else-if="currentView === 'cli-approval'">
-        <section class="page-heading"><div><p>请确认资源与设备后，使用 Passkey 完成验证。</p></div></section>
-        <article class="card settings-card" v-if="cliGrantApproval"><h2>{{ cliGrantApproval.resource_name }}</h2><div class="facts"><span>访问策略</span><strong>{{ cliGrantApproval.policy }}</strong><span>设备指纹</span><strong class="mono">{{ cliGrantApproval.device_fingerprint }}</strong><span>申请有效期</span><strong>{{ new Date(cliGrantApproval.expires_at).toLocaleString() }}</strong></div><p class="muted">批准仅适用于此用户、Workspace、Resource 和设备；当前 URL 不包含访问凭据。</p><button :disabled="cliGrantBusy || cliGrantApproval.approved" @click="approveCLIGrantInBrowser">{{ cliGrantApproval.approved ? '已批准，可返回 CLI' : cliGrantBusy ? '正在验证…' : '使用 Passkey 批准' }}</button></article>
-        <article v-else class="card empty compact"><p>{{ cliGrantError || '正在加载连接申请…' }}</p></article><p v-if="cliGrantApproval && cliGrantError" class="muted" role="alert">{{ cliGrantError }}</p>
+        <section class="page-heading"><div><p>{{ t('请确认资源与设备后，使用 Passkey 完成验证。') }}</p></div></section>
+        <article class="card settings-card" v-if="cliGrantApproval"><h2>{{ cliGrantApproval.resource_name }}</h2><div class="facts"><span>{{ t('访问策略') }}</span><strong>{{ cliGrantApproval.policy }}</strong><span>{{ t('设备指纹') }}</span><strong class="mono">{{ cliGrantApproval.device_fingerprint }}</strong><span>{{ t('申请有效期') }}</span><strong>{{ new Date(cliGrantApproval.expires_at).toLocaleString() }}</strong></div><p class="muted">{{ t('批准仅适用于此用户、Workspace、Resource 和设备；当前 URL 不包含访问凭据。') }}</p><button :disabled="cliGrantBusy || cliGrantApproval.approved" @click="approveCLIGrantInBrowser">{{ cliGrantApproval.approved ? t('已批准，可返回 CLI') : cliGrantBusy ? t('正在验证…') : t('使用 Passkey 批准') }}</button></article>
+        <article v-else class="card empty compact"><p>{{ displayMessage(cliGrantError) || t('正在加载连接申请…') }}</p></article><p v-if="cliGrantApproval && cliGrantError" class="muted" role="alert">{{ displayMessage(cliGrantError) }}</p>
       </template>
       <template v-else-if="currentView === 'workspaces' && activeWorkspace">
         <WorkspaceSettingsPanel :key="activeWorkspace.id" :workspace="activeWorkspace" :nodes="nodes" :user-id="identity?.id" @renamed="workspaceRenamed" @ownership-changed="loadWorkspaces" />
       </template>
       <template v-else-if="currentView === 'platform' && identity?.role === 'admin'">
-        <section class="page-heading"><div><p>管理此 Controller 的账号、工作空间和邮件服务。</p></div></section>
-        <div class="resource-access-filters" role="group" aria-label="平台管理内容"><button :aria-pressed="platformTab === 'spaces'" :class="{active: platformTab === 'spaces'}" @click="platformTab = 'spaces'">空间</button><button :aria-pressed="platformTab === 'users'" :class="{active: platformTab === 'users'}" @click="platformTab = 'users'">用户</button><button :aria-pressed="platformTab === 'mail'" :class="{active: platformTab === 'mail'}" @click="platformTab = 'mail'">邮件服务</button></div>
+        <section class="page-heading"><div><p>{{ t('管理此 Controller 的账号、工作空间和邮件服务。') }}</p></div></section>
+        <div class="resource-access-filters" role="group" :aria-label="t('平台管理内容')"><button :aria-pressed="platformTab === 'spaces'" :class="{active: platformTab === 'spaces'}" @click="platformTab = 'spaces'">{{ t('空间') }}</button><button :aria-pressed="platformTab === 'users'" :class="{active: platformTab === 'users'}" @click="platformTab = 'users'">{{ t('用户') }}</button><button :aria-pressed="platformTab === 'mail'" :class="{active: platformTab === 'mail'}" @click="platformTab = 'mail'">{{ t('邮件服务') }}</button></div>
         <PlatformMail v-if="platformTab === 'mail'" @options="accountOptions = $event" />
         <PlatformWorkspaces v-else-if="platformTab === 'spaces'" v-model:creating="showCreateSpace" :user-id="identity.id" :users="accountUsers" @deleted="onSpaceDeleted" @created="onSpaceCreated" @changed="loadWorkspaces" />
         <section v-else class="settings-grid">
-          <article v-if="identity?.role === 'admin'" class="card settings-card"><p class="eyebrow">USERS</p><h2>创建用户</h2><form @submit.prevent="createAccount"><label>用户名<input v-model="newAccount.username" maxlength="100" required /></label><label>邮箱（可选）<input v-model="newAccount.email" type="email" maxlength="254" autocomplete="email" /></label><label>初始密码<input v-model="newAccount.password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label><button>创建账号</button></form></article>
-          <article v-if="identity?.role === 'admin'" class="card settings-card"><p class="eyebrow">USERS</p><h2>用户管理</h2><div v-for="user in accountUsers" :key="user.id" class="business-service"><span><strong>{{ user.username }}</strong><small>{{ user.role === 'admin' ? '平台管理员' : '普通用户' }} · {{ user.status === 'active' ? '启用' : '已禁用' }}<template v-if="user.email"> · {{ user.email }}</template></small></span><template v-if="user.role === 'user'"><label>邮箱<input v-model="accountEmails[user.id]" type="email" maxlength="254" /></label><button class="secondary" @click="saveAccountEmail(user)">保存邮箱</button><button class="secondary" @click="toggleAccount(user)">{{ user.status === 'active' ? '禁用' : '启用' }}</button><form v-if="freezeID === user.id" class="ws-form" @submit.prevent="toggleAccount(user,true)"><label>紧急停用原因<input required maxlength="500" v-model="freezeReason" /></label><button :disabled="!freezeReason.trim()">立即停用并撤销全部连接</button><button type="button" class="link" @click="freezeID = ''">取消</button></form><button class="link" @click="resetUserID = user.id; resetPasswordValue = ''">重置密码</button></template></div><form v-if="resetUserID" @submit.prevent="resetAccountPassword"><label>新密码<input v-model="resetPasswordValue" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label><button>确认重置</button><button type="button" class="secondary" @click="resetUserID = ''">取消</button></form></article>
+          <article v-if="identity?.role === 'admin'" class="card settings-card"><p class="eyebrow">{{ t('用户') }}</p><h2>{{ t('创建用户') }}</h2><form @submit.prevent="createAccount"><label>{{ t('用户名') }}<input v-model="newAccount.username" maxlength="100" required /></label><label>{{ t('邮箱（可选）') }}<input v-model="newAccount.email" type="email" maxlength="254" autocomplete="email" /></label><label>{{ t('初始密码') }}<input v-model="newAccount.password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label><button>{{ t('创建账号') }}</button></form></article>
+          <article v-if="identity?.role === 'admin'" class="card settings-card"><p class="eyebrow">{{ t('用户') }}</p><h2>{{ t('用户管理') }}</h2><div v-for="user in accountUsers" :key="user.id" class="business-service"><span><strong>{{ user.username }}</strong><small>{{ user.role === 'admin' ? t('平台管理员') : t('普通用户') }} · {{ user.status === 'active' ? t('启用') : t('已禁用') }}<template v-if="user.email"> · {{ user.email }}</template></small></span><template v-if="user.role === 'user'"><label>{{ t('邮箱') }}<input v-model="accountEmails[user.id]" type="email" maxlength="254" /></label><button class="secondary" @click="saveAccountEmail(user)">{{ t('保存邮箱') }}</button><button class="secondary" @click="toggleAccount(user)">{{ user.status === 'active' ? t('禁用') : t('启用') }}</button><form v-if="freezeID === user.id" class="ws-form" @submit.prevent="toggleAccount(user,true)"><label>{{ t('紧急停用原因') }}<input required maxlength="500" v-model="freezeReason" /></label><button :disabled="!freezeReason.trim()">{{ t('立即停用并撤销全部连接') }}</button><button type="button" class="link" @click="freezeID = ''">{{ t('取消') }}</button></form><button class="link" @click="resetUserID = user.id; resetPasswordValue = ''">{{ t('重置密码') }}</button></template></div><form v-if="resetUserID" @submit.prevent="resetAccountPassword"><label>{{ t('新密码') }}<input v-model="resetPasswordValue" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label><button>{{ t('确认重置') }}</button><button type="button" class="secondary" @click="resetUserID = ''">{{ t('取消') }}</button></form></article>
         </section>
       </template>
       <template v-else-if="currentView === 'settings'">
         <section class="settings-grid account-security">
-          <article class="card settings-card"><h2>账户登录</h2><p>{{ identity?.username }} · {{ identity?.role === 'admin' ? '平台管理员' : '普通用户' }}</p><details><summary>修改登录密码</summary><form @submit.prevent="changeOwnPassword"><label>当前密码<input v-model="passwordForm.current" type="password" autocomplete="current-password" required /></label><label>新密码<input v-model="passwordForm.next" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label><button>保存并退出所有登录</button></form><p class="muted">修改后，现有 Console 会话和 CLI Token 会失效。</p></details></article>
-          <RecoveryEmail :key="identity?.id" :status="recoveryStatus" :enabled="accountOptions.recovery" :load-error="recoveryStatusError" @refresh="loadRecoveryEmail" />
-          <article class="card settings-card"><h2>通行密钥（Passkey）</h2><p class="muted">访问受保护资源、批准其 CLI 连接或更改资源保护策略时，用设备解锁或安全密钥确认身份。日常密码登录可照常使用。</p><p v-if="keysLoading" role="status">正在读取通行密钥…</p><p v-else-if="keysError" class="error" role="alert">读取失败：{{ keysError }}</p><p v-else>{{ passkeys.length ? '已添加 ' + passkeys.length + ' 把密钥' : '尚未添加通行密钥' }}</p><div v-for="key in passkeys" :key="key.id" class="business-service"><span><strong>{{ key.name }}</strong><small>添加于 {{ new Date(key.created_at).toLocaleString() }}</small></span><button class="secondary" :disabled="passkeyBusy" @click="removePasskey(key.id)">撤销</button></div><details v-if="!keysLoading && !keysError"><summary>添加通行密钥</summary><form @submit.prevent="addPasskey"><label>密钥名称<input placeholder="例如：我的手机" v-model="passkeyForm.name" maxlength="100" autocomplete="off" required /></label><label>当前密码<input v-model="passkeyForm.password" type="password" autocomplete="current-password" required /></label><button :disabled="passkeyBusy">{{ passkeyBusy ? '正在验证…' : '添加 Passkey' }}</button></form></details><p v-if="passkeyMessage" class="muted" role="status">{{ passkeyMessage }}</p></article>
-          <article v-if="recoveryCodes.length" class="card settings-card"><h2>保存账户恢复码</h2><p>以下恢复码只显示这一次。请离线保存；每个只能使用一次。恢复会撤销所有 Passkey 和受保护连接。</p><pre class="mono">{{ recoveryCodes.join('\n') }}</pre><button class="secondary" @click="recoveryCodes = []">我已保存，关闭</button></article>
-          <article v-if="passkeys.length" class="card settings-card"><details><summary>丢失通行密钥？使用恢复码</summary><p class="muted">使用密码和一次性恢复码重置全部 Passkey。恢复本身不授权访问受保护资源。</p><form @submit.prevent="recoverPasskeys"><label>当前密码<input v-model="recoveryForm.password" type="password" autocomplete="current-password" required /></label><label>一次性恢复码<input v-model="recoveryForm.code" autocomplete="off" minlength="32" required /></label><button class="secondary" :disabled="passkeyBusy">重置全部通行密钥</button></form></details></article>
-          <article v-if="activeWorkspace" class="card settings-card"><h2>当前空间的最近连接</h2><p>{{ activeWorkspace.name }}</p><p v-if="auditsLoading" role="status">正在读取连接记录…</p><p v-else-if="auditsError" class="error" role="alert">{{ auditsError }}</p><div v-for="audit in accountAudits" :key="audit.id" class="business-service"><span><strong>{{ audit.resource_name || '资源' }} · {{ audit.action }}</strong><small>{{ audit.user_name }} · {{ audit.status }} · {{ formatTime(audit.started_at) }}</small></span></div><p v-if="!auditsLoading && !auditsError && !accountAudits.length" class="muted">还没有连接记录。</p></article>
+          <article class="card settings-card"><h2>{{ t('账户登录') }}</h2><p>{{ identity?.username }} · {{ identity?.role === 'admin' ? t('平台管理员') : t('普通用户') }}</p><details><summary>{{ t('修改登录密码') }}</summary><form @submit.prevent="changeOwnPassword"><label>{{ t('当前密码') }}<input v-model="passwordForm.current" type="password" autocomplete="current-password" required /></label><label>{{ t('新密码') }}<input v-model="passwordForm.next" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label><button>{{ t('保存并退出所有登录') }}</button></form><p class="muted">{{ t('修改后，现有 Console 会话和 CLI Token 会失效。') }}</p></details></article>
+          <RecoveryEmail v-if="recoveryStatus || recoveryStatusError" :key="identity?.id" :status="recoveryStatus" :enabled="accountOptions.recovery" :load-error="recoveryStatusError" @refresh="loadRecoveryEmail" />
+          <article class="card settings-card"><h2>{{ t('通行密钥（Passkey）') }}</h2><p class="muted">{{ t('访问受保护资源、批准其 CLI 连接或更改资源保护策略时，用设备解锁或安全密钥确认身份。日常密码登录可照常使用。') }}</p><p v-if="keysLoading" role="status">{{ t('正在读取通行密钥…') }}</p><p v-else-if="keysError" class="error" role="alert">{{ t('读取失败：') }}{{ displayMessage(keysError) }}</p><p v-else>{{ passkeys.length ? t('已添加 {0} 把密钥', passkeys.length) : t('尚未添加通行密钥') }}</p><div v-for="key in passkeys" :key="key.id" class="business-service"><span><strong>{{ key.name }}</strong><small>{{ t('添加于') }} {{ new Date(key.created_at).toLocaleString() }}</small></span><button class="secondary" :disabled="passkeyBusy" @click="removePasskey(key.id)">{{ t('撤销') }}</button></div><details v-if="!keysLoading && !keysError"><summary>{{ t('添加通行密钥') }}</summary><form @submit.prevent="addPasskey"><label>{{ t('密钥名称') }}<input :placeholder="t('例如：我的手机')" v-model="passkeyForm.name" maxlength="100" autocomplete="off" required /></label><label>{{ t('当前密码') }}<input v-model="passkeyForm.password" type="password" autocomplete="current-password" required /></label><button :disabled="passkeyBusy">{{ passkeyBusy ? t('正在验证…') : t('添加 Passkey') }}</button></form></details><p v-if="passkeyMessage" class="muted" role="status">{{ displayMessage(passkeyMessage) }}</p></article>
+          <article v-if="recoveryCodes.length" class="card settings-card"><h2>{{ t('保存账户恢复码') }}</h2><p>{{ t('以下恢复码只显示这一次。请离线保存；每个只能使用一次。恢复会撤销所有 Passkey 和受保护连接。') }}</p><pre class="mono">{{ recoveryCodes.join('\n') }}</pre><button class="secondary" @click="recoveryCodes = []">{{ t('我已保存，关闭') }}</button></article>
+          <article v-if="passkeys.length" class="card settings-card"><details><summary>{{ t('丢失通行密钥？使用恢复码') }}</summary><p class="muted">{{ t('使用密码和一次性恢复码重置全部 Passkey。恢复本身不授权访问受保护资源。') }}</p><form @submit.prevent="recoverPasskeys"><label>{{ t('当前密码') }}<input v-model="recoveryForm.password" type="password" autocomplete="current-password" required /></label><label>{{ t('一次性恢复码') }}<input v-model="recoveryForm.code" autocomplete="off" minlength="32" required /></label><button class="secondary" :disabled="passkeyBusy">{{ t('重置全部通行密钥') }}</button></form></details></article>
+          <article v-if="activeWorkspace" class="card settings-card"><h2>{{ t('当前空间的最近连接') }}</h2><p>{{ activeWorkspace.name }}</p><p v-if="auditsLoading" role="status">{{ t('正在读取连接记录…') }}</p><p v-else-if="auditsError" class="error" role="alert">{{ displayMessage(auditsError) }}</p><div v-for="audit in accountAudits" :key="audit.id" class="business-service"><span><strong>{{ audit.resource_name || t('资源') }} · {{ audit.action }}</strong><small>{{ audit.user_name }} · {{ audit.status }} · {{ formatTime(audit.started_at) }}</small></span></div><p v-if="!auditsLoading && !auditsError && !accountAudits.length" class="muted">{{ t('还没有连接记录。') }}</p></article>
         </section>
       </template>
 
       <template v-else-if="detailNode">
-        <section class="detail-heading"><button class="back-button" @click="navigate(nodeReturnView)">← 返回{{ nodeReturnView === 'ingress' ? '对外入口' : '服务器' }}</button><div class="detail-title"><div><span :class="['server-state-dot large', detailNode.status.toLowerCase()]"></span><div><p>{{ detailNode.os || '等待 Agent 上报系统信息' }}</p></div></div><div class="page-actions"><button v-if="canManageWorkspace" :disabled="reportRefreshing || !detailNode.agent_control_online" @click="refreshNodeReport">{{ reportRefreshing ? '采集中…' : '立即采集' }}</button><button class="secondary" :disabled="detailLoading" @click="refreshDetail">{{ detailLoading ? '刷新中…' : '刷新页面' }}</button></div></div><p v-if="reportRefreshMessage" :class="reportRefreshError ? 'error' : 'muted'" role="status">{{ reportRefreshMessage }}</p><p class="muted">最近 Docker 采集：{{ detailNode.docker_last_attempt_at ? formatTime(detailNode.docker_last_attempt_at) : '尚未采集' }}</p></section>
-        <nav class="detail-tabs"><button :class="{ active: detailTab === 'overview' }" @click="detailTab = 'overview'">概览</button><button :class="{ active: detailTab === 'services' }" @click="detailTab = 'services'">资源 <span>{{ detailResources.length }}</span></button><button :class="{ active: detailTab === 'containers' }" @click="detailTab = 'containers'">容器 <span>{{ detailContainers.length }}</span></button><button :class="{ active: detailTab === 'impact' }" @click="detailTab = 'impact'">依赖与影响</button><button :class="{ active: detailTab === 'history' }" @click="detailTab = 'history'">变化记录</button><button :class="{ active: detailTab === 'settings' }" @click="detailTab = 'settings'">高级设置</button></nav>
+        <section class="detail-heading"><button class="back-button" @click="navigate(nodeReturnView)">{{ t('← 返回{0}', nodeReturnView === 'ingress' ? t('对外入口') : t('服务器')) }}</button><div class="detail-title"><div><span :class="['server-state-dot large', detailNode.status.toLowerCase()]"></span><div><p>{{ detailNode.os || t('等待 Agent 上报系统信息') }}</p></div></div><div class="page-actions"><button v-if="canManageWorkspace" :disabled="reportRefreshing || !detailNode.agent_control_online" @click="refreshNodeReport">{{ reportRefreshing ? t('采集中…') : t('立即采集') }}</button><button class="secondary" :disabled="detailLoading" @click="refreshDetail">{{ detailLoading ? t('刷新中…') : t('刷新页面') }}</button></div></div><p v-if="reportRefreshMessage" :class="reportRefreshError ? 'error' : 'muted'" role="status">{{ displayMessage(reportRefreshMessage) }}</p><p class="muted">{{ t('最近 Docker 采集：') }}{{ detailNode.docker_last_attempt_at ? formatTime(detailNode.docker_last_attempt_at) : t('尚未采集') }}</p></section>
+        <nav class="detail-tabs"><button :class="{ active: detailTab === 'overview' }" @click="detailTab = 'overview'">{{ t('概览') }}</button><button :class="{ active: detailTab === 'services' }" @click="detailTab = 'services'">{{ t('资源') }} <span>{{ detailResources.length }}</span></button><button :class="{ active: detailTab === 'containers' }" @click="detailTab = 'containers'">{{ t('容器') }} <span>{{ detailContainers.length }}</span></button><button :class="{ active: detailTab === 'impact' }" @click="detailTab = 'impact'">{{ t('依赖与影响') }}</button><button :class="{ active: detailTab === 'history' }" @click="detailTab = 'history'">{{ t('变化记录') }}</button><button :class="{ active: detailTab === 'settings' }" @click="detailTab = 'settings'">{{ t('高级设置') }}</button></nav>
 
-        <div v-if="detailLoading" class="page-loading">正在读取服务器状态…</div>
+        <div v-if="detailLoading" class="page-loading">{{ t('正在读取服务器状态…') }}</div>
         <template v-else-if="detailTab === 'overview'">
           <section class="identity-network-grid">
-            <article class="card profile-card"><div class="section-heading"><div><p class="eyebrow">IDENTITY</p><h2>身份</h2></div></div><div class="facts inventory-facts"><span>服务器名称</span><strong>{{ detailNode.name }}</strong><span>Hostname</span><strong class="copy-value"><code>{{ detailNode.hostname || '尚未上报' }}</code><button v-if="detailNode.hostname" class="link" @click="copyInventory('hostname', detailNode.hostname)">{{ inventoryCopied === 'hostname' ? '已复制 ✓' : '复制' }}</button></strong><span>Machine ID</span><strong class="mono">{{ machineIDSummary(detailNode.identity.machine_id) }}</strong></div></article>
-            <article class="card profile-card"><div class="section-heading"><div><p class="eyebrow">SYSTEM</p><h2>系统</h2></div></div><div class="facts inventory-facts"><span>操作系统</span><strong>{{ [detailNode.os, detailNode.os_version].filter(Boolean).join(' ') || '尚未上报' }}</strong><span>架构</span><strong>{{ detailNode.architecture || '—' }}</strong><span>CPU / 内存</span><strong>{{ detailNode.cpu_cores ? `${detailNode.cpu_cores} Core` : '—' }} · {{ detailNode.memory_total ? formatBytes(detailNode.memory_total) : '—' }}</strong></div></article>
+            <article class="card profile-card"><div class="section-heading"><div><p class="eyebrow">{{ t('身份信息') }}</p><h2>{{ t('身份') }}</h2></div></div><div class="facts inventory-facts"><span>{{ t('服务器名称') }}</span><strong>{{ detailNode.name }}</strong><span>Hostname</span><strong class="copy-value"><code>{{ detailNode.hostname || t('尚未上报') }}</code><button v-if="detailNode.hostname" class="link" @click="copyInventory('hostname', detailNode.hostname)">{{ inventoryCopied === 'hostname' ? t('已复制 ✓') : t('复制') }}</button></strong><span>Machine ID</span><strong class="mono">{{ machineIDSummary(detailNode.identity.machine_id) }}</strong></div></article>
+            <article class="card profile-card"><div class="section-heading"><div><h2>{{ t('系统') }}</h2></div></div><div class="facts inventory-facts"><span>{{ t('操作系统') }}</span><strong>{{ [detailNode.os, detailNode.os_version].filter(Boolean).join(' ') || t('尚未上报') }}</strong><span>{{ t('架构') }}</span><strong>{{ detailNode.architecture || '—' }}</strong><span>{{ t('CPU / 内存') }}</span><strong>{{ detailNode.cpu_cores ? `${detailNode.cpu_cores} Core` : '—' }} · {{ detailNode.memory_total ? formatBytes(detailNode.memory_total) : '—' }}</strong></div></article>
           </section>
-          <section class="card network-card"><div class="section-heading"><div><p class="eyebrow">NETWORK INVENTORY</p><h2>网络</h2></div><span :class="{ stale: detailNode.status === 'OFFLINE' }">{{ freshness(detailNode.local_network.observed_at) }}</span></div><div class="network-summary"><div><small>主要地址</small><strong class="copy-value"><code>{{ addressWithPrefix(detailNode.local_network.primary_address) }}</code><button v-if="detailNode.local_network.primary_address" class="link" @click="copyInventory('local', detailNode.local_network.primary_address.address)">{{ inventoryCopied === 'local' ? '已复制 ✓' : '复制' }}</button></strong><span>由默认路由接口等本机 evidence 确定，不表示唯一私网 IP。</span><span v-if="detailNode.local_network.changed_at">{{ freshness(detailNode.local_network.changed_at, '最近变化') }}</span></div><div><small>公网来源 IP</small><strong class="copy-value"><code>{{ detailNode.observed_source?.address || '尚未观测' }}</code><button v-if="detailNode.observed_source" class="link" @click="copyInventory('observed', detailNode.observed_source.address)">{{ inventoryCopied === 'observed' ? '已复制 ✓' : '复制' }}</button></strong><span>Noderivo 公网入口观察到的 Agent 连接来源；可能是服务器公网地址，也可能是 NAT、VPN 或代理出口。</span><span v-if="detailNode.observed_source">{{ freshness(detailNode.observed_source.observed_at, '最后观测') }} · {{ freshness(detailNode.observed_source.changed_at, '最近变化') }}</span></div></div><details class="network-interfaces"><summary>网络接口（{{ detailNode.local_network.interfaces.length }}）</summary><div v-for="item in detailNode.local_network.interfaces" :key="item.name" class="network-interface"><div><strong class="mono">{{ item.name }}</strong><span>{{ item.state === 'up' ? '已启用' : item.state === 'down' ? '未启用' : '状态未知' }}<template v-if="item.default_route"> · 默认路由</template></span></div><code>{{ item.addresses.map((address) => `${address.address}/${address.prefix}`).join(' · ') || '无地址' }}</code></div></details></section>
+          <section class="card network-card"><div class="section-heading"><div><p class="eyebrow">{{ t('网络清单') }}</p><h2>{{ t('网络') }}</h2></div><span :class="{ stale: detailNode.status === 'OFFLINE' }">{{ freshness(detailNode.local_network.observed_at) }}</span></div><div class="network-summary"><div><small>{{ t('主要地址') }}</small><strong class="copy-value"><code>{{ addressWithPrefix(detailNode.local_network.primary_address) }}</code><button v-if="detailNode.local_network.primary_address" class="link" @click="copyInventory('local', detailNode.local_network.primary_address.address)">{{ inventoryCopied === 'local' ? t('已复制 ✓') : t('复制') }}</button></strong><span>{{ t('由默认路由接口等本机 evidence 确定，不表示唯一私网 IP。') }}</span><span v-if="detailNode.local_network.changed_at">{{ freshness(detailNode.local_network.changed_at, t('最近变化')) }}</span></div><div><small>{{ t('公网来源 IP') }}</small><strong class="copy-value"><code>{{ detailNode.observed_source?.address || t('尚未观测') }}</code><button v-if="detailNode.observed_source" class="link" @click="copyInventory('observed', detailNode.observed_source.address)">{{ inventoryCopied === 'observed' ? t('已复制 ✓') : t('复制') }}</button></strong><span>{{ t('Noderivo 公网入口观察到的 Agent 连接来源；可能是服务器公网地址，也可能是 NAT、VPN 或代理出口。') }}</span><span v-if="detailNode.observed_source">{{ freshness(detailNode.observed_source.observed_at, t('最后观测')) }} · {{ freshness(detailNode.observed_source.changed_at, t('最近变化')) }}</span></div></div><details class="network-interfaces"><summary>{{ t('网络接口（{0}）', detailNode.local_network.interfaces.length) }}</summary><div v-for="item in detailNode.local_network.interfaces" :key="item.name" class="network-interface"><div><strong class="mono">{{ item.name }}</strong><span>{{ item.state === 'up' ? t('已启用') : item.state === 'down' ? t('未启用') : t('状态未知') }}<template v-if="item.default_route"> {{ t('· 默认路由') }}</template></span></div><code>{{ item.addresses.map((address) => `${address.address}/${address.prefix}`).join(' · ') || t('无地址') }}</code></div></details></section>
           <section class="detail-grid">
             <article class="card detail-card agent-card">
-              <div><p class="eyebrow">AGENT</p><h2>{{ agentStatusLabel(detailNode) }}</h2><p class="mono muted">{{ detailNode.agent_version || '尚未安装' }}</p></div>
-              <div v-if="detailNode.agent_upgrade_status && !['SUCCEEDED','FAILED'].includes(detailNode.agent_upgrade_status)" class="upgrade-progress">升级中 · {{ detailNode.agent_upgrade_status }}</div>
-              <div v-else-if="detailNode.agent_upgrade_status === 'FAILED'" class="upgrade-actions"><span class="upgrade-failed">升级失败 · {{ detailNode.agent_upgrade_error || 'unknown' }}</span><button v-if="canManageWorkspace && detailNode.agent_upgrade_available" @click="upgradeAgent(detailNode)">重试升级</button><button v-if="canManageWorkspace" class="secondary" @click="continueInstall(detailNode)">重新安装 Agent</button></div>
-              <button v-else-if="canManageWorkspace && detailNode.agent_upgrade_available" @click="upgradeAgent(detailNode)">远程升级 Agent</button>
-              <button v-else-if="canManageWorkspace && (!detailNode.agent_version || !detailNode.agent_control_online)" @click="continueInstall(detailNode)">{{ detailNode.agent_version ? '重新安装 Agent' : '继续安装 Agent' }}</button>
-              <span v-else-if="detailNode.agent_version === detailNode.latest_agent_version" class="current-release">已是最新版</span>
-              <p v-if="detailNode.agent_upgrade_status === 'FAILED'" class="muted">远程升级失败时，请在目标服务器重新运行安装向导；旧安装可能没有可用的 root updater。</p>
-              <p v-else-if="detailNode.agent_version && !detailNode.agent_control_online" class="muted">Agent 未连接，无法远程升级。请在目标服务器重新运行安装向导。</p>
-              <p v-else-if="detailNode.agent_version && detailNode.agent_version !== detailNode.latest_agent_version && !detailNode.agent_upgrade_available" class="muted">此服务器不支持远程升级；当前仅支持 Linux amd64。请在目标服务器重新运行安装向导。</p>
-              <button v-if="canManageWorkspace && detailNode.agent_version && detailNode.agent_control_online && detailNode.agent_version !== detailNode.latest_agent_version && !detailNode.agent_upgrade_available" class="secondary" @click="continueInstall(detailNode)">重新安装 Agent</button>
+              <div><p class="eyebrow">AGENT</p><h2>{{ agentStatusLabel(detailNode) }}</h2><p class="mono muted">{{ detailNode.agent_version || t('尚未安装') }}</p></div>
+              <div v-if="detailNode.agent_upgrade_status && !['SUCCEEDED','FAILED'].includes(detailNode.agent_upgrade_status)" class="upgrade-progress">{{ t('升级中 ·') }} {{ detailNode.agent_upgrade_status }}</div>
+              <div v-else-if="detailNode.agent_upgrade_status === 'FAILED'" class="upgrade-actions"><span class="upgrade-failed">{{ t('升级失败 ·') }} {{ detailNode.agent_upgrade_error || 'unknown' }}</span><button v-if="canManageWorkspace && detailNode.agent_upgrade_available" @click="upgradeAgent(detailNode)">{{ t('重试升级') }}</button><button v-if="canManageWorkspace" class="secondary" @click="continueInstall(detailNode)">{{ t('重新安装 Agent') }}</button></div>
+              <button v-else-if="canManageWorkspace && detailNode.agent_upgrade_available" @click="upgradeAgent(detailNode)">{{ t('远程升级 Agent') }}</button>
+              <button v-else-if="canManageWorkspace && (!detailNode.agent_version || !detailNode.agent_control_online)" @click="continueInstall(detailNode)">{{ detailNode.agent_version ? t('重新安装 Agent') : t('继续安装 Agent') }}</button>
+              <span v-else-if="detailNode.agent_version === detailNode.latest_agent_version" class="current-release">{{ t('已是最新版') }}</span>
+              <p v-if="detailNode.agent_upgrade_status === 'FAILED'" class="muted">{{ t('远程升级失败时，请在目标服务器重新运行安装向导；旧安装可能没有可用的 root updater。') }}</p>
+              <p v-else-if="detailNode.agent_version && !detailNode.agent_control_online" class="muted">{{ t('Agent 未连接，无法远程升级。请在目标服务器重新运行安装向导。') }}</p>
+              <p v-else-if="detailNode.agent_version && detailNode.agent_version !== detailNode.latest_agent_version && !detailNode.agent_upgrade_available" class="muted">{{ t('此服务器不支持远程升级；当前仅支持 Linux amd64。请在目标服务器重新运行安装向导。') }}</p>
+              <button v-if="canManageWorkspace && detailNode.agent_version && detailNode.agent_control_online && detailNode.agent_version !== detailNode.latest_agent_version && !detailNode.agent_upgrade_available" class="secondary" @click="continueInstall(detailNode)">{{ t('重新安装 Agent') }}</button>
             </article>
             <article class="card detail-card">
-              <p class="eyebrow">SYSTEM</p><h2>{{ detailNode.hostname || detailNode.name }}</h2>
+              <p class="eyebrow">{{ t('系统') }}</p><h2>{{ detailNode.hostname || detailNode.name }}</h2>
               <p>{{ detailNode.architecture || '—' }} · {{ detailNode.cpu_cores || '—' }} CPU · {{ detailNode.memory_total ? formatBytes(detailNode.memory_total) : '—' }}</p>
               <p :class="detailNode.docker_error_code && detailNode.docker_last_success_at ? 'stale' : 'muted'">Docker：{{ dockerState(detailNode) }}</p>
-              <p v-if="detailNode.docker_error_code === 'DOCKER_PERMISSION_DENIED'" class="muted">如果 Agent 早于 Docker 安装，旧安装可能缺少 socket 权限。远程升级只能更新程序，无法修改这台机器已有的系统权限。</p>
+              <p v-if="detailNode.docker_error_code === 'DOCKER_PERMISSION_DENIED'" class="muted">{{ t('如果 Agent 早于 Docker 安装，旧安装可能缺少 socket 权限。远程升级只能更新程序，无法修改这台机器已有的系统权限。') }}</p>
               <details v-if="detailNode.docker_error_code === 'DOCKER_PERMISSION_DENIED'">
-                <summary>查看一次性修复方法</summary>
-                <p>确认 <code>/var/run/docker.sock</code> 属于 <code>docker</code> 组后，在目标服务器执行：</p>
+                <summary>{{ t('查看一次性修复方法') }}</summary>
+                <p>{{ t('确认') }} <code>/var/run/docker.sock</code> {{ t('属于') }} <code>docker</code> {{ t('组后，在目标服务器执行：') }}</p>
                 <code class="mono">{{ dockerAccessRepairCommand }}</code>
-                <button class="link" @click="copyInventory('docker-repair', dockerAccessRepairCommand)">{{ inventoryCopied === 'docker-repair' ? '已复制 ✓' : '复制命令' }}</button>
-                <p>Rootless Docker 或自定义 socket 需要按实际路径配置权限。</p>
+                <button class="link" @click="copyInventory('docker-repair', dockerAccessRepairCommand)">{{ inventoryCopied === 'docker-repair' ? t('已复制 ✓') : t('复制命令') }}</button>
+                <p>{{ t('Rootless Docker 或自定义 socket 需要按实际路径配置权限。') }}</p>
               </details>
-              <p v-else-if="detailNode.docker_error_code === 'DOCKER_API_INCOMPATIBLE'" class="muted">可以尝试远程升级 Agent；如果仍失败，请检查 Docker API 与 socket 配置。</p>
+              <p v-else-if="detailNode.docker_error_code === 'DOCKER_API_INCOMPATIBLE'" class="muted">{{ t('可以尝试远程升级 Agent；如果仍失败，请检查 Docker API 与 socket 配置。') }}</p>
             </article>
           </section>
-          <section class="card hosted-resources-card"><div class="section-heading"><div><p class="eyebrow">RESOURCES</p><h2>承载资源</h2></div><span>{{ detailResources.length }} 项</span></div><div v-if="detailResources.length" class="hosting-list"><PortGroup v-for="cluster in detailPortGroups" :key="cluster.key" :group="cluster" :status-label="resourceStatusLabel"  v-slot="{ resource }">
-<div class="clickable-row" @click="showResource(resource, null, detailNode?.id || '')"><span><strong>{{ resource.needs_review ? reviewEndpoint(resource) : resourceDisplayName(resource) }}</strong><small><template v-if="cluster.host">{{ hostListenerContext(resource) }} · </template>{{ resourceTypeLabel(resource) }} · {{ resourceStatusLabel(resource) }}</small></span><button v-if="resourcePrimaryAction(resource)" @click.stop="openServerResourceAction(resource)">{{ serverResourceActionLabel(resource) }}</button><span v-else class="muted">暂不可连接</span></div>
-</PortGroup></div><p v-else class="muted hosting-empty">尚无已纳管资源。</p></section>
+          <section class="card hosted-resources-card"><div class="section-heading"><div><p class="eyebrow">{{ t('资源清单') }}</p><h2>{{ t('承载资源') }}</h2></div><span>{{ detailResources.length }} {{ t('项') }}</span></div><div v-if="detailResources.length" class="hosting-list"><PortGroup v-for="cluster in detailPortGroups" :key="cluster.key" :group="cluster" :status-label="resourceStatusLabel"  v-slot="{ resource }">
+<div class="clickable-row" @click="showResource(resource, null, detailNode?.id || '')"><span><strong>{{ resource.needs_review ? reviewEndpoint(resource) : resourceDisplayName(resource) }}</strong><small><template v-if="cluster.host">{{ hostListenerContext(resource) }} · </template>{{ resourceTypeLabel(resource) }} · {{ resourceStatusLabel(resource) }}</small></span><button v-if="resourcePrimaryAction(resource)" @click.stop="openServerResourceAction(resource)">{{ serverResourceActionLabel(resource) }}</button><span v-else class="muted">{{ t('暂不可连接') }}</span></div>
+</PortGroup></div><p v-else class="muted hosting-empty">{{ t('尚无已纳管资源。') }}</p></section>
           <section class="profile-grid">
-            <article class="card profile-card"><div class="section-heading"><div><p class="eyebrow">SERVER PURPOSE</p><h2>服务器用途</h2></div><button v-if="canManageWorkspace" class="link" @click="edit(detailNode)">补充说明</button></div><p class="purpose-text">{{ detailNode.purpose || detailNode.suggested_purpose || 'Agent 完成采集后会自动生成用途建议。' }}</p><div class="profile-facts"><span>{{ environmentLabel(detailNode.environment) }}</span><span>{{ criticalityLabel(detailNode.criticality) }}</span><span :class="{ protected: detailNode.effective_protected }">{{ detailNode.effective_protected ? '已保护' : '未保护' }}</span></div><div class="role-list"><div v-for="role in detailNode.roles" :key="role.key" :class="['role-item', { hidden: role.state === 'hidden' }]"><div><strong>{{ role.label }}</strong><span>{{ role.source === 'manual' ? '人工补充' : `自动识别 · ${role.confidence === 'high' ? '高可信度' : '中等可信度'}` }}</span><small>{{ role.evidence.join('；') }}</small></div><div v-if="canManageWorkspace && role.source === 'inferred'" class="role-actions"><button v-if="role.state !== 'confirmed'" class="link" @click="setRoleState(detailNode, role.key, 'confirmed')">确认</button><button class="link" @click="setRoleState(detailNode, role.key, role.state === 'hidden' ? 'confirmed' : 'hidden')">{{ role.state === 'hidden' ? '恢复' : '隐藏' }}</button></div><button v-else-if="canManageWorkspace" class="link danger" @click="removeManualRole(detailNode, role.label)">移除</button></div></div><form v-if="canManageWorkspace" class="manual-role" @submit.prevent="addManualRole(detailNode)"><input v-model="newManualRole" maxlength="50" placeholder="补充系统无法识别的业务角色" /><button class="secondary">添加</button></form></article>
-            <article class="card profile-card"><div class="section-heading"><div><p class="eyebrow">CURRENT HOSTING</p><h2>当前承载</h2></div><span>{{ detailNode.hosting.length }} 项</span></div><div v-if="detailNode.hosting.length" class="hosting-groups"><section v-for="group in groupedHosting(detailNode)" :key="group.category"><h3>{{ hostingCategoryLabel(group.category) }}</h3><div class="hosting-list"><div v-for="item in group.items" :key="`${item.kind}:${item.name}`"><span><strong>{{ item.name }}</strong><small>{{ item.detail }}</small></span><span :class="['status', item.status === 'RUNNING' ? 'online' : 'unknown']"><i></i>{{ item.status === 'RUNNING' ? '运行中' : item.status }}</span></div></div></section></div><p v-else class="muted hosting-empty">尚未发现服务或 Compose 项目。</p></article>
+            <article class="card profile-card"><div class="section-heading"><div><h2>{{ t('服务器用途') }}</h2></div><button v-if="canManageWorkspace" class="link" @click="edit(detailNode)">{{ t('补充说明') }}</button></div><p class="purpose-text">{{ detailNode.purpose || suggestedPurpose(detailNode) || t('Agent 完成采集后会自动生成用途建议。') }}</p><div class="profile-facts"><span>{{ environmentLabel(detailNode.environment) }}</span><span>{{ criticalityLabel(detailNode.criticality) }}</span><span :class="{ protected: detailNode.effective_protected }">{{ detailNode.effective_protected ? t('已保护') : t('未保护') }}</span></div><div class="role-list"><div v-for="role in detailNode.roles" :key="role.key" :class="['role-item', { hidden: role.state === 'hidden' }]"><div><strong>{{ roleLabel(role) }}</strong><span>{{ role.source === 'manual' ? t('人工补充') : t('自动识别 · {0}', role.confidence === 'high' ? t('高可信度') : t('中等可信度')) }}</span><small>{{ role.evidence.map(controllerText).join(locale === 'en' ? '; ' : '；') }}</small></div><div v-if="canManageWorkspace && role.source === 'inferred'" class="role-actions"><button v-if="role.state !== 'confirmed'" class="link" @click="setRoleState(detailNode, role.key, 'confirmed')">{{ t('确认') }}</button><button class="link" @click="setRoleState(detailNode, role.key, role.state === 'hidden' ? 'confirmed' : 'hidden')">{{ role.state === 'hidden' ? t('恢复') : t('隐藏') }}</button></div><button v-else-if="canManageWorkspace" class="link danger" @click="removeManualRole(detailNode, role.label)">{{ t('移除') }}</button></div></div><form v-if="canManageWorkspace" class="manual-role" @submit.prevent="addManualRole(detailNode)"><input v-model="newManualRole" maxlength="50" :placeholder="t('补充系统无法识别的业务角色')" /><button class="secondary">{{ t('添加') }}</button></form></article>
+            <article class="card profile-card"><div class="section-heading"><div><h2>{{ t('当前承载') }}</h2></div><span>{{ detailNode.hosting.length }} {{ t('项') }}</span></div><div v-if="detailNode.hosting.length" class="hosting-groups"><section v-for="group in groupedHosting(detailNode)" :key="group.category"><h3>{{ hostingCategoryLabel(group.category) }}</h3><div class="hosting-list"><div v-for="item in group.items" :key="`${item.kind}:${item.name}`"><span><strong>{{ item.name }}</strong><small>{{ item.kind === 'compose' ? controllerText(item.detail) : item.detail }}</small></span><span :class="['status', item.status === 'RUNNING' ? 'online' : 'unknown']"><i></i>{{ item.status === 'RUNNING' ? t('运行中') : item.status }}</span></div></div></section></div><p v-else class="muted hosting-empty">{{ t('尚未发现服务或 Compose 项目。') }}</p></article>
           </section>
-          <section v-if="detailNode.ingress_routes?.length" ref="ingressSection" tabindex="-1" class="card ingress-card"><div class="section-heading"><div><p class="eyebrow">PUBLIC ROUTES</p><h2>对外入口</h2></div><span>Agent 自动发现</span></div><div class="ingress-list"><div v-for="route in detailNode.ingress_routes" :key="`${route.source}:${route.key}`"><div><strong v-for="domain in route.domains" :key="domain">{{ domain }}</strong><small>{{ route.source.toUpperCase() }} · {{ route.instance === 'host' ? '宿主机' : route.instance.slice(0, 12) }} · {{ route.route_id || '路由' }} · {{ route.listeners.join(' · ') || '监听未知' }}<template v-if="route.resource_id"> · Resource {{ route.resource_id.slice(0, 8) }}</template></small><small>{{ route.discovery_status === 'current' ? '当前发现' : '历史发现，状态未知' }} · {{ formatTime(route.last_seen_at) }}<template v-if="route.discovery_error"> · {{ route.discovery_error }}</template></small><small>{{ route.tls_enabled ? 'HTTPS' : 'HTTP / TLS 未确认' }} · 证书 {{ route.discovery_status === 'current' ? (route.tls?.status || 'unknown') : 'unknown' }}<template v-if="route.tls?.days_remaining !== undefined"> · 剩余 {{ route.tls.days_remaining }} 天</template><template v-if="route.tls?.expires_at"> · 到期 {{ formatTime(route.tls.expires_at) }}</template></small><small v-if="route.tls">{{ route.tls.error_code || '证书校验通过' }}<template v-if="route.tls.checked_at"> · 检查 {{ formatTime(route.tls.checked_at) }}</template><template v-if="route.tls.network_view"> · {{ route.tls.network_view }} {{ route.tls.connect_address }}</template></small></div><span class="route-arrow">→</span><div><strong class="mono">{{ route.upstreams.join(' · ') || '本机内容' }}</strong><small>反向代理上游</small></div></div></div></section>
-          <section v-if="detailMetrics" class="card metrics-card"><div class="section-heading"><div><p class="eyebrow">CURRENT USAGE</p><h2>资源使用</h2></div><span v-if="detailMetrics.stale" class="stale">数据已过期</span></div><div class="metric-grid"><div><small>CPU</small><strong>{{ formatPercent(detailMetrics.cpu_usage_percent) }}</strong></div><div><small>内存</small><strong>{{ formatPercent(detailMetrics.memory_usage_percent) }}</strong><span>{{ formatBytes(detailMetrics.memory_used) }} / {{ formatBytes(detailMetrics.memory_total) }}</span></div><div><small>Load</small><strong>{{ detailMetrics.load_1.toFixed(2) }}</strong><span>{{ detailMetrics.load_5.toFixed(2) }} / {{ detailMetrics.load_15.toFixed(2) }}</span></div></div><div class="disk-list"><div v-for="disk in detailMetrics.disks" :key="disk.mount_point"><span class="mono">{{ disk.mount_point }}</span><strong>{{ formatPercent(disk.usage_percent) }}</strong><small>{{ formatBytes(disk.used) }} / {{ formatBytes(disk.total) }}</small></div></div></section>
-          <p v-else class="card inline-empty">尚未收到资源数据，Agent 上线后会自动显示。</p>
+          <section v-if="detailNode.ingress_routes?.length" ref="ingressSection" tabindex="-1" class="card ingress-card"><div class="section-heading"><div><p class="eyebrow">{{ t('公开路由') }}</p><h2>{{ t('对外入口') }}</h2></div><span>{{ t('Agent 自动发现') }}</span></div><div class="ingress-list"><div v-for="route in detailNode.ingress_routes" :key="`${route.source}:${route.key}`"><div><strong v-for="domain in route.domains" :key="domain">{{ domain }}</strong><small>{{ route.source.toUpperCase() }} · {{ route.instance === 'host' ? t('宿主机') : route.instance.slice(0, 12) }} · {{ route.route_id || t('路由') }} · {{ route.listeners.join(' · ') || t('监听未知') }}<template v-if="route.resource_id"> · Resource {{ route.resource_id.slice(0, 8) }}</template></small><small>{{ route.discovery_status === 'current' ? t('当前发现') : t('历史发现，状态未知') }} · {{ formatTime(route.last_seen_at) }}<template v-if="route.discovery_error"> · {{ route.discovery_error }}</template></small><small>{{ route.tls_enabled ? 'HTTPS' : t('HTTP / TLS 未确认') }} {{ t('· 证书') }} {{ route.discovery_status === 'current' ? (route.tls?.status || 'unknown') : 'unknown' }}<template v-if="route.tls?.days_remaining !== undefined"> {{ t('· 剩余') }} {{ route.tls.days_remaining }} {{ t('天') }}</template><template v-if="route.tls?.expires_at"> {{ t('· 到期') }} {{ formatTime(route.tls.expires_at) }}</template></small><small v-if="route.tls">{{ route.tls.error_code || t('证书校验通过') }}<template v-if="route.tls.checked_at"> {{ t('· 检查') }} {{ formatTime(route.tls.checked_at) }}</template><template v-if="route.tls.network_view"> · {{ route.tls.network_view }} {{ route.tls.connect_address }}</template></small></div><span class="route-arrow">→</span><div><strong class="mono">{{ route.upstreams.join(' · ') || t('本机内容') }}</strong><small>{{ t('反向代理上游') }}</small></div></div></div></section>
+          <section v-if="detailMetrics" class="card metrics-card"><div class="section-heading"><div><p class="eyebrow">{{ t('当前用量') }}</p><h2>{{ t('资源使用') }}</h2></div><span v-if="detailMetrics.stale" class="stale">{{ t('数据已过期') }}</span></div><div class="metric-grid"><div><small>CPU</small><strong>{{ formatPercent(detailMetrics.cpu_usage_percent) }}</strong></div><div><small>{{ t('内存') }}</small><strong>{{ formatPercent(detailMetrics.memory_usage_percent) }}</strong><span>{{ formatBytes(detailMetrics.memory_used) }} / {{ formatBytes(detailMetrics.memory_total) }}</span></div><div><small>Load</small><strong>{{ detailMetrics.load_1.toFixed(2) }}</strong><span>{{ detailMetrics.load_5.toFixed(2) }} / {{ detailMetrics.load_15.toFixed(2) }}</span></div></div><div class="disk-list"><div v-for="disk in detailMetrics.disks" :key="disk.mount_point"><span class="mono">{{ disk.mount_point }}</span><strong>{{ formatPercent(disk.usage_percent) }}</strong><small>{{ formatBytes(disk.used) }} / {{ formatBytes(disk.total) }}</small></div></div></section>
+          <p v-else class="card inline-empty">{{ t('尚未收到资源数据，Agent 上线后会自动显示。') }}</p>
         </template>
 
         <template v-else-if="detailTab === 'services'">
           <div v-if="detailResources.length" class="machine-filters">
-            <input v-model="machineResourceFilter.query" type="search" aria-label="搜索机器资源" placeholder="搜索资源、容器、业务或端口" />
-            <select v-model="machineResourceFilter.type" aria-label="资源类型"><option value="">全部类型</option><option v-for="type in machineResourceTypes" :key="type">{{ type }}</option></select>
-            <select v-model="machineResourceFilter.status" aria-label="资源状态"><option value="">全部状态</option><option v-for="status in machineResourceStatuses" :key="status" :value="status">{{ resourceStatusValueLabel(status) }}</option></select>
-            <small role="status">匹配 {{ matchingMachineResources.length }} / {{ detailResources.length }} 项</small>
-            <button v-if="machineResourceFilter.query || machineResourceFilter.type || machineResourceFilter.status" class="link" @click="clearMachineResources">清除筛选</button>
+            <input v-model="machineResourceFilter.query" type="search" :aria-label="t('搜索机器资源')" :placeholder="t('搜索资源、容器、业务或端口')" />
+            <select v-model="machineResourceFilter.type" :aria-label="t('资源类型')"><option value="">{{ t('全部类型') }}</option><option v-for="type in machineResourceTypes" :key="type" :value="type">{{ displayMessage(type) }}</option></select>
+            <select v-model="machineResourceFilter.status" :aria-label="t('资源状态')"><option value="">{{ t('全部状态') }}</option><option v-for="status in machineResourceStatuses" :key="status" :value="status">{{ resourceStatusValueLabel(status) }}</option></select>
+            <small role="status">{{ t('匹配') }} {{ matchingMachineResources.length }} / {{ detailResources.length }} {{ t('项') }}</small>
+            <button v-if="machineResourceFilter.query || machineResourceFilter.type || machineResourceFilter.status" class="link" @click="clearMachineResources">{{ t('清除筛选') }}</button>
           </div>
           <section v-if="matchingMachineResources.length" class="service-list"><PortGroup v-for="cluster in matchingMachineGroups" :key="cluster.key" :group="cluster" :status-label="resourceStatusLabel" :expanded="Boolean(machineResourceFilter.query.trim() || machineResourceFilter.type || machineResourceFilter.status)" v-slot="{ resource }">
-<article class="card service-row clickable-row" @click="showResource(resource, null, detailNode?.id || '')"><span class="database-mark">{{ resource.kind === 'postgres' ? 'PG' : resource.kind === 'tcp' ? 'TCP' : 'SSH' }}</span><div><strong>{{ resource.needs_review ? reviewEndpoint(resource) : resourceDisplayName(resource) }}</strong><small><template v-if="cluster.host">{{ hostListenerContext(resource) }} · </template>{{ resourceSubtitle(resource) }}</small></div><div><span>{{ resource.businesses.map((item) => item.name).join(' · ') || '未归属' }}</span><button v-if="canManageWorkspace" class="link" @click.stop="openBusinessAssignment(resource)">归属业务</button><small v-else>归属业务</small></div><span :class="['status', resourceStatusClass(resource)]"><i></i>{{ resourceStatusLabel(resource) }}</span><button v-if="resourcePrimaryAction(resource)" @click.stop="openServerResourceAction(resource)">{{ serverResourceActionLabel(resource) }}</button></article>
+<article class="card service-row clickable-row" @click="showResource(resource, null, detailNode?.id || '')"><span class="database-mark">{{ resource.kind === 'postgres' ? 'PG' : resource.kind === 'tcp' ? 'TCP' : 'SSH' }}</span><div><strong>{{ resource.needs_review ? reviewEndpoint(resource) : resourceDisplayName(resource) }}</strong><small><template v-if="cluster.host">{{ hostListenerContext(resource) }} · </template>{{ resourceSubtitle(resource) }}</small></div><div><span>{{ resource.businesses.map((item) => item.name).join(' · ') || t('未归属') }}</span><button v-if="canManageWorkspace" class="link" @click.stop="openBusinessAssignment(resource)">{{ t('归属业务') }}</button><small v-else>{{ t('归属业务') }}</small></div><span :class="['status', resourceStatusClass(resource)]"><i></i>{{ resourceStatusLabel(resource) }}</span><button v-if="resourcePrimaryAction(resource)" @click.stop="openServerResourceAction(resource)">{{ serverResourceActionLabel(resource) }}</button></article>
 </PortGroup></section>
-          <p v-else-if="detailResources.length" class="card inline-empty">没有匹配的资源</p>
-          <div v-else class="card empty compact"><div class="empty-icon">⌁</div><h2>没有已纳管资源</h2><p>新发现的运行对象可以在“发现”中添加为资源。</p></div>
+          <p v-else-if="detailResources.length" class="card inline-empty">{{ t('没有匹配的资源') }}</p>
+          <div v-else class="card empty compact"><div class="empty-icon">⌁</div><h2>{{ t('没有已纳管资源') }}</h2><p>{{ t('新发现的运行对象可以在“发现”中添加为资源。') }}</p></div>
         </template>
 
         <template v-else-if="detailTab === 'containers'">
           <div v-if="detailContainers.length" class="machine-filters">
-            <input v-model="machineContainerFilter.query" type="search" aria-label="搜索机器容器" placeholder="搜索容器名、ID、镜像、服务或端口" />
-            <select v-model="machineContainerFilter.project" aria-label="Compose 项目"><option value="">全部项目</option><option v-for="project in machineProjects" :key="project" :value="project ? 'project:' + project : 'standalone'">{{ project || '独立容器' }}</option></select>
-            <select v-model="machineContainerFilter.status" aria-label="容器状态"><option value="">全部状态</option><option v-for="state in machineContainerStates" :key="state">{{ state }}</option></select>
-            <small role="status">匹配 {{ matchingMachineContainers.length }} / {{ detailContainers.length }} 个容器</small>
-            <button v-if="machineContainerFilter.query || machineContainerFilter.project || machineContainerFilter.status" class="link" @click="clearMachineContainers">清除筛选</button>
+            <input v-model="machineContainerFilter.query" type="search" :aria-label="t('搜索机器容器')" :placeholder="t('搜索容器名、ID、镜像、服务或端口')" />
+            <select v-model="machineContainerFilter.project" :aria-label="t('Compose 项目')"><option value="">{{ t('全部项目') }}</option><option v-for="project in machineProjects" :key="project" :value="project ? 'project:' + project : 'standalone'">{{ project || t('独立容器') }}</option></select>
+            <select v-model="machineContainerFilter.status" :aria-label="t('容器状态')"><option value="">{{ t('全部状态') }}</option><option v-for="state in machineContainerStates" :key="state" :value="state">{{ displayMessage(state) }}</option></select>
+            <small role="status">{{ t('匹配') }} {{ matchingMachineContainers.length }} / {{ detailContainers.length }} {{ t('个容器') }}</small>
+            <button v-if="machineContainerFilter.query || machineContainerFilter.project || machineContainerFilter.status" class="link" @click="clearMachineContainers">{{ t('清除筛选') }}</button>
           </div>
-          <details v-if="nodeListeners.length" class="card settings-card"><summary>宿主机监听（{{ nodeListeners.length }}）</summary>
-            <div v-for="resource in nodeListeners" :key="resource.id" class="business-service"><span><strong>{{ resourceDisplayName(resource) }}</strong><small>{{ hostListenerContext(resource) || endpointOrigin(resource) }}</small></span><button class="link" @click="showResource(resource)">查看入口</button></div>
+          <details v-if="nodeListeners.length" class="card settings-card"><summary>{{ t('宿主机监听（{0}）', nodeListeners.length) }}</summary>
+            <div v-for="resource in nodeListeners" :key="resource.id" class="business-service"><span><strong>{{ resourceDisplayName(resource) }}</strong><small>{{ hostListenerContext(resource) || endpointOrigin(resource) }}</small></span><button class="link" @click="showResource(resource)">{{ t('查看入口') }}</button></div>
           </details>
-          <section v-if="matchingMachineContainers.length" class="container-list"><article v-for="container in matchingMachineContainers" :key="container.id" class="card container-row"><div><strong>{{ container.name || container.container_id.slice(0, 12) }}</strong><small>{{ container.image }}</small></div><span :class="['status', container.state === 'running' && !container.stale ? 'online' : 'offline']"><i></i>{{ containerState(container) }}</span><div><span>{{ container.compose_project || '独立容器' }}</span><small>{{ container.compose_service || '—' }}</small></div><button class="secondary" @click="openContainerDetail(container)">查看详情</button></article></section>
-          <p v-else-if="detailContainers.length" class="card inline-empty">没有匹配的容器</p>
-          <div v-else class="card empty compact"><h2>当前没有发现容器</h2><p>Agent 发现的 Docker 容器会显示在这里。</p></div>
+          <section v-if="matchingMachineContainers.length" class="container-list"><article v-for="container in matchingMachineContainers" :key="container.id" class="card container-row"><div><strong>{{ container.name || container.container_id.slice(0, 12) }}</strong><small>{{ container.image }}</small></div><span :class="['status', container.state === 'running' && !container.stale ? 'online' : 'offline']"><i></i>{{ displayMessage(containerState(container)) }}</span><div><span>{{ container.compose_project || t('独立容器') }}</span><small>{{ container.compose_service || '—' }}</small></div><button class="secondary" @click="openContainerDetail(container)">{{ t('查看详情') }}</button></article></section>
+          <p v-else-if="detailContainers.length" class="card inline-empty">{{ t('没有匹配的容器') }}</p>
+          <div v-else class="card empty compact"><h2>{{ t('当前没有发现容器') }}</h2><p>{{ t('Agent 发现的 Docker 容器会显示在这里。') }}</p></div>
         </template>
 
         <template v-else-if="detailTab === 'impact'">
-          <section class="impact-layout"><article :class="['card', 'impact-summary', detailNode.impact.risk.toLowerCase()]"><p class="eyebrow">KNOWN IMPACT</p><h2>下线风险：{{ impactRiskLabel(detailNode.impact.risk) }}</h2><p>该报告仅使用 Noderivo 当前已采集的事实，不会把未知关系假装成已确认依赖。</p></article><article class="card impact-card"><h2>已确认的影响</h2><div class="impact-list"><div v-for="item in detailNode.impact.known" :key="`${item.label}:${item.evidence}`"><span :class="['impact-severity', item.severity.toLowerCase()]">{{ item.severity === 'CRITICAL' ? '严重' : item.severity === 'WARNING' ? '注意' : '信息' }}</span><p><strong>{{ item.label }}</strong><small>{{ item.evidence }}</small></p></div></div></article><article class="card impact-card unknown-card"><h2>当前无法判断</h2><ul><li v-for="item in detailNode.impact.unknowns" :key="item">{{ item }}</li></ul><p>这些项目需要未来增加配置与依赖采集后才能确认。</p></article></section>
+          <section class="impact-layout"><article :class="['card', 'impact-summary', detailNode.impact.risk.toLowerCase()]"><p class="eyebrow">{{ t('已知影响') }}</p><h2>{{ t('下线风险：') }}{{ impactRiskLabel(detailNode.impact.risk) }}</h2><p>{{ t('该报告仅使用 Noderivo 当前已采集的事实，不会把未知关系假装成已确认依赖。') }}</p></article><article class="card impact-card"><h2>{{ t('已确认的影响') }}</h2><div class="impact-list"><div v-for="item in detailNode.impact.known" :key="`${item.label}:${item.evidence}`"><span :class="['impact-severity', item.severity.toLowerCase()]">{{ item.severity === 'CRITICAL' ? t('严重') : item.severity === 'WARNING' ? t('注意') : t('信息') }}</span><p><strong>{{ controllerText(item.label) }}</strong><small>{{ item.evidence.split('；').map(controllerText).join(locale === 'en' ? '; ' : '；') }}</small></p></div></div></article><article class="card impact-card unknown-card"><h2>{{ t('当前无法判断') }}</h2><ul><li v-for="item in detailNode.impact.unknowns" :key="item">{{ displayMessage(item) }}</li></ul><p>{{ t('这些项目需要未来增加配置与依赖采集后才能确认。') }}</p></article></section>
         </template>
 
         <template v-else-if="detailTab === 'history'">
-          <section v-if="detailEvents.length" class="card event-timeline"><div v-for="event in detailEvents" :key="`${event.occurred_at}:${event.resource_type}:${event.resource_name}:${event.event_type}`"><time>{{ formatTime(event.occurred_at) }}</time><i></i><p><strong>{{ eventLabel(event.event_type) }} · {{ event.resource_name }}</strong><small>{{ event.detail }}</small></p></div></section><div v-else class="card empty compact"><h2>还没有变化记录</h2><p>服务、容器和 Agent 状态发生变化后会出现在这里。</p></div>
+          <section v-if="detailEvents.length" class="card event-timeline"><div v-for="event in detailEvents" :key="`${event.occurred_at}:${event.resource_type}:${event.resource_name}:${event.event_type}`"><time>{{ formatTime(event.occurred_at) }}</time><i></i><p><strong>{{ eventLabel(event.event_type) }} · {{ event.resource_name }}</strong><small>{{ controllerText(event.detail) }}</small></p></div></section><div v-else class="card empty compact"><h2>{{ t('还没有变化记录') }}</h2><p>{{ t('服务、容器和 Agent 状态发生变化后会出现在这里。') }}</p></div>
         </template>
 
         <template v-else>
-          <section class="settings-grid"><article class="card settings-card"><p class="eyebrow">SERVER INFO</p><h2>服务器信息</h2><div class="facts"><span>名称</span><strong>{{ detailNode.name }}</strong><span>人工 IP 备注</span><strong>{{ detailNode.ip_address || '未设置' }}</strong><span>区域</span><strong>{{ detailNode.region || '未设置' }}</strong><span>服务商</span><strong>{{ detailNode.provider || '未设置' }}</strong><span>负责人</span><strong>{{ detailNode.owner || '未设置' }}</strong></div><button v-if="canManageWorkspace" class="secondary" @click="edit(detailNode)">编辑信息与用途</button></article><article class="card settings-card"><p class="eyebrow">TECHNICAL IDENTITY</p><h2>高级信息</h2><div class="facts"><span>Node ID</span><strong class="copy-value mono">{{ detailNode.id }}<button class="link" @click="copyInventory('node-id', detailNode.id)">{{ inventoryCopied === 'node-id' ? '已复制 ✓' : '复制' }}</button></strong><span>Machine ID</span><strong class="mono">{{ detailNode.identity.machine_id || '尚未上报' }}</strong></div></article><article class="card settings-card"><p class="eyebrow">AGENT ACCESS</p><h2>Agent 接入</h2><p>状态：{{ statusLabel(detailNode) }} · Control {{ detailNode.agent_control_online ? '已连接' : '未连接' }}<br>版本：{{ detailNode.agent_version || '尚未安装' }}<br>{{ freshness(detailNode.last_seen_at, '最后在线') }}</p><button v-if="canManageWorkspace" @click="issueToken(detailNode)">重新安装 Agent</button><button v-if="canManageWorkspace" class="link danger setting-danger" @click="revokeToken(detailNode)">撤销 Agent Token</button></article><article v-if="canManageWorkspace" class="card settings-card danger-zone"><p class="eyebrow">REMOVE FROM NODERIVO</p><h2>停止管理此服务器</h2><p>只删除 Noderivo 中的记录和 Token，不会停止服务器、Agent、容器或任何业务服务。</p><p v-if="detailNode.effective_protected" class="protected-notice">该节点承载关键角色，删除前将要求输入节点名称确认。</p><button class="danger-button" @click="removeNode(detailNode)">从 Noderivo 移除</button></article></section>
+          <section class="settings-grid"><article class="card settings-card"><h2>{{ t('服务器信息') }}</h2><div class="facts"><span>{{ t('名称') }}</span><strong>{{ detailNode.name }}</strong><span>{{ t('人工 IP 备注') }}</span><strong>{{ detailNode.ip_address || t('未设置') }}</strong><span>{{ t('区域') }}</span><strong>{{ detailNode.region || t('未设置') }}</strong><span>{{ t('服务商') }}</span><strong>{{ detailNode.provider || t('未设置') }}</strong><span>{{ t('负责人') }}</span><strong>{{ detailNode.owner || t('未设置') }}</strong></div><button v-if="canManageWorkspace" class="secondary" @click="edit(detailNode)">{{ t('编辑信息与用途') }}</button></article><article class="card settings-card"><p class="eyebrow">{{ t('技术标识') }}</p><h2>{{ t('高级信息') }}</h2><div class="facts"><span>Node ID</span><strong class="copy-value mono">{{ detailNode.id }}<button class="link" @click="copyInventory('node-id', detailNode.id)">{{ inventoryCopied === 'node-id' ? t('已复制 ✓') : t('复制') }}</button></strong><span>Machine ID</span><strong class="mono">{{ detailNode.identity.machine_id || t('尚未上报') }}</strong></div></article><article class="card settings-card"><h2>{{ t('Agent 接入') }}</h2><p>{{ t('状态：') }}{{ statusLabel(detailNode) }} · Control {{ detailNode.agent_control_online ? t('已连接') : t('未连接') }}<br>{{ t('版本：') }}{{ detailNode.agent_version || t('尚未安装') }}<br>{{ freshness(detailNode.last_seen_at, t('最后在线')) }}</p><button v-if="canManageWorkspace" @click="issueToken(detailNode)">{{ t('重新安装 Agent') }}</button><button v-if="canManageWorkspace" class="link danger setting-danger" @click="revokeToken(detailNode)">{{ t('撤销 Agent Token') }}</button></article><article v-if="canManageWorkspace" class="card settings-card danger-zone"><p class="eyebrow">{{ t('移除管理') }}</p><h2>{{ t('停止管理此服务器') }}</h2><p>{{ t('只删除 Noderivo 中的记录和 Token，不会停止服务器、Agent、容器或任何业务服务。') }}</p><p v-if="detailNode.effective_protected" class="protected-notice">{{ t('该节点承载关键角色，删除前将要求输入节点名称确认。') }}</p><button class="danger-button" @click="removeNode(detailNode)">{{ t('从 Noderivo 移除') }}</button></article></section>
         </template>
       </template>
-      <section v-if="reviewNotices.length && (currentView === 'services' || currentView === 'resources')" class="review-results" aria-label="整理结果">
+      <section v-if="reviewNotices.length && (currentView === 'services' || currentView === 'resources')" class="review-results" :aria-label="t('整理结果')">
         <div class="review-messages" aria-live="polite" aria-relevant="additions">
           <div v-for="notice in (reviewHistoryOpen ? reviewNotices : reviewNotices.slice(0, 1))" :key="notice.id" class="review-notice">
             <span>{{ notice.text }}</span>
-            <button v-if="notice.undo" class="link" @click="changeReviewRows([notice.undo], true, '刚隐藏或忽略的条目')">撤销</button>
-            <button class="link" aria-label="关闭这条提示" @click="dismissReviewNotice(notice.id)">×</button>
+            <button v-if="notice.undo" class="link" @click="changeReviewRows([notice.undo], true, t('刚隐藏或忽略的条目'))">{{ t('撤销') }}</button>
+            <button class="link" :aria-label="t('关闭这条提示')" @click="dismissReviewNotice(notice.id)">×</button>
           </div>
         </div>
-        <button v-if="reviewNotices.length > 1" class="link review-history" :aria-expanded="reviewHistoryOpen" @click="reviewHistoryOpen = !reviewHistoryOpen">{{ reviewHistoryOpen ? '收起' : '较早的结果（' + (reviewNotices.length - 1) + '）' }}</button>
+        <button v-if="reviewNotices.length > 1" class="link review-history" :aria-expanded="reviewHistoryOpen" @click="reviewHistoryOpen = !reviewHistoryOpen">{{ reviewHistoryOpen ? t('收起') : t('较早的结果（{0}）', reviewNotices.length - 1) }}</button>
       </section>
     </main>
   </div>
 
   <div v-if="nodeDialogOpen" class="modal-backdrop onboarding-backdrop">
     <section class="modal onboarding card" role="dialog" aria-modal="true" aria-labelledby="onboarding-title" data-testid="server-onboarding">
-      <button class="close" aria-label="关闭" @click="closeNodeDialog()">×</button>
-      <div v-if="!editingID" class="steps" aria-label="安装进度">
-        <span :class="{ active: onboardingStep === 'form', done: onboardingStep !== 'form' }"><i>1</i>服务器信息</span>
+      <button class="close" :aria-label="t('关闭')" @click="closeNodeDialog()">×</button>
+      <div v-if="!editingID" class="steps" :aria-label="t('安装进度')">
+        <span :class="{ active: onboardingStep === 'form', done: onboardingStep !== 'form' }"><i>1</i>{{ t('服务器信息') }}</span>
         <b></b>
-        <span :class="{ active: onboardingStep === 'install', done: ['waiting','online'].includes(onboardingStep) }"><i>2</i>安装 Agent</span>
+        <span :class="{ active: onboardingStep === 'install', done: ['waiting','online'].includes(onboardingStep) }"><i>2</i>{{ t('安装 Agent') }}</span>
         <b></b>
-        <span :class="{ active: ['waiting','online'].includes(onboardingStep), done: onboardingStep === 'online' }"><i>3</i>等待上线</span>
+        <span :class="{ active: ['waiting','online'].includes(onboardingStep), done: onboardingStep === 'online' }"><i>3</i>{{ t('等待上线') }}</span>
       </div>
 
       <form v-if="onboardingStep === 'form'" @submit.prevent="saveNode">
         <p class="eyebrow">{{ editingID ? 'EDIT SERVER' : 'ADD SERVER' }}</p>
-        <h2 id="onboarding-title">{{ editingID ? '编辑服务器' : '添加服务器' }}</h2>
-        <p class="muted">给服务器起一个容易识别的名称，下一步会生成安装命令。</p>
-        <label>服务器名称 *<input v-model="form.name" maxlength="100" placeholder="例如：日本生产服务器" required autofocus /></label>
-        <details class="advanced-fields" :open="Boolean(editingID)"><summary>{{ editingID ? '用途和管理信息' : '补充服务器信息（可选）' }}</summary><div class="field-grid"><label>IP 地址<input v-model="form.ip_address" placeholder="10.0.0.12" /></label><label>区域<input v-model="form.region" maxlength="100" placeholder="东京" /></label><label>服务商<input v-model="form.provider" maxlength="100" placeholder="Alibaba Cloud" /></label><label>环境<select v-model="form.environment"><option :value="null">自动/未设置</option><option value="production">生产</option><option value="staging">预发布</option><option value="development">开发</option><option value="infrastructure">基础设施</option></select></label><label>重要程度<select v-model="form.criticality"><option value="NORMAL">普通</option><option value="IMPORTANT">重要</option><option value="CRITICAL">核心</option></select></label><label>保护策略<select v-model="form.protection_mode"><option value="AUTO">按系统识别自动保护</option><option value="PROTECTED">始终保护</option><option value="UNPROTECTED">不保护</option></select></label><label class="wide">用途说明<textarea v-model="form.purpose" maxlength="500" rows="3" placeholder="不填写时使用系统自动生成的用途说明"></textarea></label><label class="wide">负责人<input v-model="form.owner" maxlength="100" placeholder="姓名或团队（可选）" /></label></div></details>
-        <div class="form-actions right"><button type="button" class="secondary" @click="closeNodeDialog(true)">取消</button><button data-testid="save-server" :disabled="busy">{{ busy ? '正在创建…' : (editingID ? '保存修改' : '继续安装 Agent') }}</button></div>
+        <h2 id="onboarding-title">{{ editingID ? t('编辑服务器') : t('添加服务器') }}</h2>
+        <p class="muted">{{ t('给服务器起一个容易识别的名称，下一步会生成安装命令。') }}</p>
+        <label>{{ t('服务器名称 *') }}<input v-model="form.name" maxlength="100" :placeholder="t('例如：日本生产服务器')" required autofocus /></label>
+        <details class="advanced-fields" :open="Boolean(editingID)"><summary>{{ editingID ? t('用途和管理信息') : t('补充服务器信息（可选）') }}</summary><div class="field-grid"><label>{{ t('IP 地址') }}<input v-model="form.ip_address" placeholder="10.0.0.12" /></label><label>{{ t('区域') }}<input v-model="form.region" maxlength="100" :placeholder="t('东京')" /></label><label>{{ t('服务商') }}<input v-model="form.provider" maxlength="100" placeholder="Alibaba Cloud" /></label><label>{{ t('环境') }}<select v-model="form.environment"><option :value="null">{{ t('自动/未设置') }}</option><option value="production">{{ t('生产') }}</option><option value="staging">{{ t('预发布') }}</option><option value="development">{{ t('开发') }}</option><option value="infrastructure">{{ t('基础设施') }}</option></select></label><label>{{ t('重要程度') }}<select v-model="form.criticality"><option value="NORMAL">{{ t('普通') }}</option><option value="IMPORTANT">{{ t('重要') }}</option><option value="CRITICAL">{{ t('核心') }}</option></select></label><label>{{ t('保护策略') }}<select v-model="form.protection_mode"><option value="AUTO">{{ t('按系统识别自动保护') }}</option><option value="PROTECTED">{{ t('始终保护') }}</option><option value="UNPROTECTED">{{ t('不保护') }}</option></select></label><label class="wide">{{ t('用途说明') }}<textarea v-model="form.purpose" maxlength="500" rows="3" :placeholder="t('不填写时使用系统自动生成的用途说明')"></textarea></label><label class="wide">{{ t('负责人') }}<input v-model="form.owner" maxlength="100" :placeholder="t('姓名或团队（可选）')" /></label></div></details>
+        <div class="form-actions right"><button type="button" class="secondary" @click="closeNodeDialog(true)">{{ t('取消') }}</button><button data-testid="save-server" :disabled="busy">{{ busy ? t('正在创建…') : (editingID ? t('保存修改') : t('继续安装 Agent')) }}</button></div>
       </form>
 
       <div v-else-if="onboardingStep === 'install'" data-testid="install-agent-step">
-        <p class="eyebrow">INSTALL AGENT</p><h2 id="onboarding-title">在 {{ tokenNodeName }} 上安装 Agent</h2>
-        <p class="muted">在目标服务器终端运行下面的命令。普通用户如有 sudo 权限，系统会先提示输入管理员密码；随后按提示粘贴 Agent Token。</p>
-        <div class="secret-block"><div><span>一次性显示的 Agent Token</span><button class="link" data-testid="copy-token" @click="copyToken">{{ tokenCopied ? '已复制 ✓' : '复制 Token' }}</button></div><code>{{ revealedToken }}</code></div>
-        <div class="command-block"><div><span>安装命令</span><button class="link" data-testid="copy-install-command" @click="copyInstallCommand">{{ commandCopied ? '已复制 ✓' : '复制命令' }}</button></div><code>{{ installCommand }}</code></div>
-        <ol class="install-notes"><li>在目标服务器终端运行安装命令</li><li>出现提示后粘贴上面的 Token</li><li>安装完成后返回这里等待连接</li></ol>
-        <div class="form-actions right"><button type="button" class="secondary" @click="closeNodeDialog()">稍后安装</button><button data-testid="wait-for-agent" @click="waitForAgent">我已运行，等待连接</button></div>
+        <p class="eyebrow">{{ t('安装 Agent') }}</p><h2 id="onboarding-title">{{ t('在 {0} 上安装 Agent', tokenNodeName) }}</h2>
+        <p class="muted">{{ t('在目标服务器终端运行下面的命令。普通用户如有 sudo 权限，系统会先提示输入管理员密码；随后按提示粘贴 Agent Token。') }}</p>
+        <div class="secret-block"><div><span>{{ t('一次性显示的 Agent Token') }}</span><button class="link" data-testid="copy-token" @click="copyToken">{{ tokenCopied ? t('已复制 ✓') : t('复制 Token') }}</button></div><code>{{ revealedToken }}</code></div>
+        <div class="command-block"><div><span>{{ t('安装命令') }}</span><button class="link" data-testid="copy-install-command" @click="copyInstallCommand">{{ commandCopied ? t('已复制 ✓') : t('复制命令') }}</button></div><code>{{ installCommand }}</code></div>
+        <ol class="install-notes"><li>{{ t('在目标服务器终端运行安装命令') }}</li><li>{{ t('出现提示后粘贴上面的 Token') }}</li><li>{{ t('安装完成后返回这里等待连接') }}</li></ol>
+        <div class="form-actions right"><button type="button" class="secondary" @click="closeNodeDialog()">{{ t('稍后安装') }}</button><button data-testid="wait-for-agent" @click="waitForAgent">{{ t('我已运行，等待连接') }}</button></div>
       </div>
 
       <div v-else-if="onboardingStep === 'waiting'" class="connection-state" data-testid="waiting-for-agent">
-        <div class="pulse"><i></i></div><p class="eyebrow">WAITING FOR AGENT</p><h2 id="onboarding-title">正在等待 {{ tokenNodeName }}</h2>
-        <p class="muted">Agent 启动后通常会在几秒内连接。可以关闭此窗口，服务器状态会继续自动刷新。</p>
-        <div class="waiting-checks"><span class="done">✓ 服务器记录已创建</span><span class="done">✓ Agent Token 已签发</span><span>● 等待首次心跳</span></div>
-        <button class="secondary" @click="onboardingStep = 'install'">返回查看安装信息</button>
+        <div class="pulse"><i></i></div><p class="eyebrow">{{ t('等待 Agent 上线') }}</p><h2 id="onboarding-title">{{ t('正在等待') }} {{ tokenNodeName }}</h2>
+        <p class="muted">{{ t('Agent 启动后通常会在几秒内连接。可以关闭此窗口，服务器状态会继续自动刷新。') }}</p>
+        <div class="waiting-checks"><span class="done">{{ t('✓ 服务器记录已创建') }}</span><span class="done">{{ t('✓ Agent Token 已签发') }}</span><span>{{ t('● 等待首次心跳') }}</span></div>
+        <button class="secondary" @click="onboardingStep = 'install'">{{ t('返回查看安装信息') }}</button>
       </div>
 
       <div v-else class="connection-state success" data-testid="agent-online">
-        <div class="success-mark">✓</div><p class="eyebrow">AGENT ONLINE</p><h2 id="onboarding-title">{{ setupNode?.name }} 已上线</h2>
-        <p class="muted">系统信息、资源指标和 Docker 容器已开始采集。</p>
-        <button @click="viewConnectedNode">查看服务器详情</button>
+        <div class="success-mark">✓</div><p class="eyebrow">{{ t('Agent 已上线') }}</p><h2 id="onboarding-title">{{ setupNode?.name }} {{ t('已上线') }}</h2>
+        <p class="muted">{{ t('系统信息、资源指标和 Docker 容器已开始采集。') }}</p>
+        <button @click="viewConnectedNode">{{ t('查看服务器详情') }}</button>
       </div>
     </section>
   </div>
 
   <div v-if="revealedToken && !nodeDialogOpen" class="modal-backdrop">
     <section class="modal card" role="dialog" aria-modal="true" aria-labelledby="token-title" data-testid="token-modal">
-      <p class="eyebrow">AGENT TOKEN</p><h2 id="token-title">{{ tokenNodeName }}</h2>
-      <p>该 Token 只显示一次，请立即保存到目标服务器的 Agent 配置中。</p>
+      <p class="eyebrow">{{ t('Agent 令牌') }}</p><h2 id="token-title">{{ tokenNodeName }}</h2>
+      <p>{{ t('该 Token 只显示一次，请立即保存到目标服务器的 Agent 配置中。') }}</p>
       <pre>{{ revealedToken }}</pre>
-      <div class="form-actions"><button type="button" data-testid="copy-token" @click="copyToken">{{ tokenCopied ? '已复制' : '复制 Token' }}</button><button type="button" class="secondary" @click="closeToken">我已保存</button></div>
+      <div class="form-actions"><button type="button" data-testid="copy-token" @click="copyToken">{{ tokenCopied ? t('已复制') : t('复制 Token') }}</button><button type="button" class="secondary" @click="closeToken">{{ t('我已保存') }}</button></div>
     </section>
   </div>
 
   <div v-if="connectChoice" class="modal-backdrop top">
     <section class="modal card" role="dialog" aria-modal="true" aria-labelledby="connect-choice-title">
-      <button class="close" aria-label="关闭" @click="connectChoice = null">×</button>
-      <p class="eyebrow">TARGET</p><h2 id="connect-choice-title">选择连接目标</h2>
-      <p>该 Resource 有多个运行位置，请选择要连接的服务器。</p>
+      <button class="close" :aria-label="t('关闭')" @click="connectChoice = null">×</button>
+      <p class="eyebrow">{{ t('目标') }}</p><h2 id="connect-choice-title">{{ t('选择连接目标') }}</h2>
+      <p>{{ t('该 Resource 有多个运行位置，请选择要连接的服务器。') }}</p>
       <div v-for="placement in connectChoice.placements" :key="placement.id" class="business-service">
-        <span><strong>{{ placement.node_name }}</strong><small>{{ environmentLabel(nodes.find((node) => node.id === placement.node_id)?.environment || null) }} · {{ placement.status === 'RUNNING' ? '运行中' : '状态待确认' }}</small></span>
-        <button @click="openCapability(connectChoice.business, connectChoice.component, connectChoice.capability, placement.node_id, placement.id)">连接</button>
+        <span><strong>{{ placement.node_name }}</strong><small>{{ environmentLabel(nodes.find((node) => node.id === placement.node_id)?.environment || null) }} · {{ placement.status === 'RUNNING' ? t('运行中') : t('状态待确认') }}</small></span>
+        <button @click="openCapability(connectChoice.business, connectChoice.component, connectChoice.capability, placement.node_id, placement.id)">{{ t('连接') }}</button>
       </div>
     </section>
   </div>
 
   <div v-if="connectPlan" class="modal-backdrop top">
     <section class="modal card" role="dialog" aria-modal="true" aria-labelledby="connect-title">
-      <button class="close" aria-label="关闭" @click="connectPlan = null">×</button>
-      <p class="eyebrow">SECURE CONNECTION</p><h2 id="connect-title">连接 {{ resourceDisplayName(connectPlan.component) }}</h2>
-      <p><strong>{{ resourceActionLabel(connectPlan.capability.type) }}</strong> · 运行于 {{ connectPlan.placement.node_name }}</p>
+      <button class="close" :aria-label="t('关闭')" @click="connectPlan = null">×</button>
+      <p class="eyebrow">{{ t('安全连接') }}</p><h2 id="connect-title">{{ t('连接') }} {{ resourceDisplayName(connectPlan.component) }}</h2>
+      <p><strong>{{ resourceActionLabel(connectPlan.capability.type) }}</strong> {{ t('· 运行于') }} {{ connectPlan.placement.node_name }}</p>
       <div class="form-actions">
-        <button type="button" @click="copyConnectCommand(connectCommand)">{{ connectCopied ? '连接命令已复制' : '复制连接命令' }}</button>
+        <button type="button" @click="copyConnectCommand(connectCommand)">{{ connectCopied ? t('连接命令已复制') : t('复制连接命令') }}</button>
       </div>
-      <p v-if="connectCopyError" class="error" role="alert">{{ connectCopyError }}</p>
-      <CLISetupGuide summary="首次使用 CLI？安装与登录" />
+      <p v-if="connectCopyError" class="error" role="alert">{{ displayMessage(connectCopyError) }}</p>
+      <CLISetupGuide :summary="t('首次使用 CLI？安装与登录')" />
       <div class="command-block primary-command">
-        <div><strong>建立连接</strong></div>
+        <div><strong>{{ t('建立连接') }}</strong></div>
         <code>{{ connectCommand }}</code>
       </div>
-      <p class="muted">在终端运行命令，看到连接就绪后保持窗口打开。</p>
-      <p><strong>使用本地客户端</strong></p>
-      <p v-if="connectPlan.capability.type === 'postgres'">打开 PostgreSQL 客户端，填写数据库名和数据库账号。</p>
-      <p v-else-if="connectPlan.capability.type === 'ssh'">打开 SSH 客户端，使用目标机器的用户名和认证方式。</p>
-      <p v-else>打开对应的 TCP 服务客户端。</p>
+      <p class="muted">{{ t('在终端运行命令，看到连接就绪后保持窗口打开。') }}</p>
+      <p><strong>{{ t('使用本地客户端') }}</strong></p>
+      <p v-if="connectPlan.capability.type === 'postgres'">{{ t('打开 PostgreSQL 客户端，填写数据库名和数据库账号。') }}</p>
+      <p v-else-if="connectPlan.capability.type === 'ssh'">{{ t('打开 SSH 客户端，使用目标机器的用户名和认证方式。') }}</p>
+      <p v-else>{{ t('打开对应的 TCP 服务客户端。') }}</p>
       <div class="client-hint">
-        <div><span>主机</span><strong class="mono">127.0.0.1</strong></div>
-        <div><span>本地端口</span><strong>查看终端输出</strong></div>
+        <div><span>{{ t('主机') }}</span><strong class="mono">127.0.0.1</strong></div>
+        <div><span>{{ t('本地端口') }}</span><strong>{{ t('查看终端输出') }}</strong></div>
       </div>
-      <details class="connection-details"><summary>高级信息</summary><div class="facts"><span>服务器</span><strong>{{ connectPlan.placement.node_name }}</strong><span>运行方式</span><strong>{{ connectPlan.placement.runtime_type }}</strong><span>安全通道</span><strong>Noderivo Relay</strong></div></details>
+      <details class="connection-details"><summary>{{ t('高级信息') }}</summary><div class="facts"><span>{{ t('服务器') }}</span><strong>{{ connectPlan.placement.node_name }}</strong><span>{{ t('运行方式') }}</span><strong>{{ connectPlan.placement.runtime_type }}</strong><span>{{ t('安全通道') }}</span><strong>Noderivo Relay</strong></div></details>
     </section>
   </div>
 
   <div v-if="classificationCandidate" class="modal-backdrop top">
     <form class="modal classification-modal card" role="dialog" aria-modal="true" aria-labelledby="classification-title" @submit.prevent="classifyCandidate">
-      <button class="close" type="button" aria-label="关闭" @click="classificationCandidate = null">×</button>
-      <p class="eyebrow">DISCOVERED RESOURCE</p><h2 id="classification-title">纳入管理</h2>
-      <div class="classification-evidence"><strong>{{ classificationCandidate.type === 'postgres' ? 'PostgreSQL' : classificationCandidate.type }}</strong><span>{{ classificationCandidate.suggested_name || '发现的资源' }}</span><small>{{ classificationCandidate.node_name }} · {{ classificationCandidate.runtime_type === 'docker' ? 'Docker 容器' : '系统服务' }} · {{ classificationCandidate.endpoint_port }}/TCP；最后发现于 {{ formatTime(classificationCandidate.last_seen_at) }}。</small></div>
+      <button class="close" type="button" :aria-label="t('关闭')" @click="classificationCandidate = null">×</button>
+      <p class="eyebrow">{{ t('发现的资源') }}</p><h2 id="classification-title">{{ t('纳入管理') }}</h2>
+      <div class="classification-evidence"><strong>{{ classificationCandidate.type === 'postgres' ? 'PostgreSQL' : classificationCandidate.type }}</strong><span>{{ classificationCandidate.suggested_name || t('发现的资源') }}</span><small>{{ classificationCandidate.node_name }} · {{ classificationCandidate.runtime_type === 'docker' ? t('Docker 容器') : t('系统服务') }} · {{ classificationCandidate.endpoint_port }}{{ t('/TCP；最后发现于') }} {{ formatTime(classificationCandidate.last_seen_at) }}。</small></div>
 
-      <div class="classification-mode"><label><input v-model="classificationForm.mode" type="radio" value="new" /> 作为独立资源</label><label><input v-model="classificationForm.mode" type="radio" value="existing" /> 关联到同一现有资源</label></div>
+      <div class="classification-mode"><label><input v-model="classificationForm.mode" type="radio" value="new" /> {{ t('作为独立资源') }}</label><label><input v-model="classificationForm.mode" type="radio" value="existing" /> {{ t('关联到同一现有资源') }}</label></div>
       <template v-if="classificationForm.mode === 'new'">
-        <label>资源名称 *<input v-model="classificationForm.name" maxlength="100" placeholder="例如：生产数据库" required @input="updateClassificationName" /></label><input v-model="classificationForm.slug" type="hidden" />
-        <p class="muted">类型、运行位置和连接方式由 Noderivo 自动识别。</p>
+        <label>{{ t('资源名称 *') }}<input v-model="classificationForm.name" maxlength="100" :placeholder="t('例如：生产数据库')" required @input="updateClassificationName" /></label><input v-model="classificationForm.slug" type="hidden" />
+        <p class="muted">{{ t('类型、运行位置和连接方式由 Noderivo 自动识别。') }}</p>
       </template>
-      <label v-else>已有资源 *<select v-model="classificationForm.componentID" required @change="selectExistingComponent"><option value="">请选择</option><option v-for="component in componentOptions" :key="component.id" :value="component.id">{{ resourceDisplayName(component) }} · {{ resourceTypeLabel(component) }} · {{ component.location_summary }}</option></select><small>只有确认这是同一资源的另一运行位置时才关联；相同名称、类型或端口不足以证明身份。</small></label>
+      <label v-else>{{ t('已有资源 *') }}<select v-model="classificationForm.componentID" required @change="selectExistingComponent"><option value="">{{ t('请选择') }}</option><option v-for="component in componentOptions" :key="component.id" :value="component.id">{{ resourceDisplayName(component) }} · {{ resourceTypeLabel(component) }} · {{ component.location_summary }}</option></select><small>{{ t('只有确认这是同一资源的另一运行位置时才关联；相同名称、类型或端口不足以证明身份。') }}</small></label>
 
-      <fieldset class="business-selector"><legend>关联业务（可选、可多选）</legend><label v-for="business in businesses" :key="business.id"><input v-model="classificationForm.businessIDs" type="checkbox" :value="business.id" /> <span>{{ business.name }}</span></label><p v-if="!businesses.length" class="muted">暂时没有业务，可以先纳入管理，之后再整理。</p></fieldset>
+      <fieldset class="business-selector"><legend>{{ t('关联业务（可选、可多选）') }}</legend><label v-for="business in businesses" :key="business.id"><input v-model="classificationForm.businessIDs" type="checkbox" :value="business.id" /> <span>{{ business.name }}</span></label><p v-if="!businesses.length" class="muted">{{ t('暂时没有业务，可以先纳入管理，之后再整理。') }}</p></fieldset>
 
       <section class="classification-preview">
-        <p class="eyebrow">确认后将形成</p>
-        <div class="facts"><span>资源</span><strong>{{ classificationForm.mode === 'new' ? (classificationForm.name || '—') : (selectedClassificationComponent?.name || '—') }}</strong><span>业务</span><strong>{{ businesses.filter((item) => classificationForm.businessIDs.includes(item.id)).map((item) => item.name).join('、') || '未归属' }}</strong><span>操作</span><strong>{{ classificationCandidate.type === 'postgres' ? 'PostgreSQL' : classificationCandidate.type }}</strong><span>运行位置</span><strong>{{ classificationCandidate.node_name }} · {{ classificationCandidate.runtime_type }}</strong></div>
+        <p class="eyebrow">{{ t('确认后将形成') }}</p>
+        <div class="facts"><span>{{ t('资源') }}</span><strong>{{ classificationForm.mode === 'new' ? (classificationForm.name || '—') : (selectedClassificationComponent?.name || '—') }}</strong><span>{{ t('业务') }}</span><strong>{{ businesses.filter((item) => classificationForm.businessIDs.includes(item.id)).map((item) => item.name).join('、') || t('未归属') }}</strong><span>{{ t('操作') }}</span><strong>{{ classificationCandidate.type === 'postgres' ? 'PostgreSQL' : classificationCandidate.type }}</strong><span>{{ t('运行位置') }}</span><strong>{{ classificationCandidate.node_name }} · {{ classificationCandidate.runtime_type }}</strong></div>
       </section>
-      <div class="form-actions right"><button type="button" class="secondary" @click="classificationCandidate = null">取消</button><button :disabled="classificationSaving || !candidateIsCurrent(classificationCandidate) || (classificationForm.mode === 'existing' ? !classificationForm.componentID : !classificationForm.name || !classificationForm.slug)">{{ classificationSaving ? '正在纳入…' : '确认纳入管理' }}</button></div>
+      <div class="form-actions right"><button type="button" class="secondary" @click="classificationCandidate = null">{{ t('取消') }}</button><button :disabled="classificationSaving || !candidateIsCurrent(classificationCandidate) || (classificationForm.mode === 'existing' ? !classificationForm.componentID : !classificationForm.name || !classificationForm.slug)">{{ classificationSaving ? t('正在纳入…') : t('确认纳入管理') }}</button></div>
     </form>
   </div>
 
   <div v-if="businessDialogOpen" class="modal-backdrop top">
     <form class="modal card" role="dialog" aria-modal="true" aria-labelledby="business-title" @submit.prevent="createBusiness">
-      <button class="close" type="button" aria-label="关闭" @click="businessDialogOpen = false">×</button>
-      <p class="eyebrow">BUSINESS</p><h2 id="business-title">{{ editingBusinessSlug ? '编辑业务' : '添加业务' }}</h2>
-      <p class="muted">业务只是整理资源的方式，不影响资源独立存在。</p>
-      <label>业务名称 *<input v-model="businessForm.name" maxlength="100" placeholder="例如：ExampleApp" required autofocus /></label>
-      <label>业务标识 *<input v-model="businessForm.slug" maxlength="63" pattern="[a-z0-9][a-z0-9-]*" placeholder="例如：exampleapp" required /></label>
-      <label>说明（可选）<textarea v-model="businessForm.description" maxlength="500" rows="3" placeholder="这套业务是做什么的？"></textarea></label>
-      <p class="muted">标识用于 CLI：<span class="mono">noderivo resources {{ businessForm.slug || 'business' }}</span></p>
-      <div class="form-actions right"><button type="button" class="secondary" @click="businessDialogOpen = false">取消</button><button :disabled="businessSaving">{{ businessSaving ? '正在保存…' : (editingBusinessSlug ? '保存' : '创建业务') }}</button></div>
+      <button class="close" type="button" :aria-label="t('关闭')" @click="businessDialogOpen = false">×</button>
+      <p class="eyebrow">{{ t('业务') }}</p><h2 id="business-title">{{ editingBusinessSlug ? t('编辑业务') : t('添加业务') }}</h2>
+      <p class="muted">{{ t('业务只是整理资源的方式，不影响资源独立存在。') }}</p>
+      <label>{{ t('业务名称 *') }}<input v-model="businessForm.name" maxlength="100" :placeholder="t('例如：ExampleApp')" required autofocus /></label>
+      <label>{{ t('业务标识 *') }}<input v-model="businessForm.slug" maxlength="63" pattern="[a-z0-9][a-z0-9-]*" :placeholder="t('例如：exampleapp')" required /></label>
+      <label>{{ t('说明（可选）') }}<textarea v-model="businessForm.description" maxlength="500" rows="3" :placeholder="t('这套业务是做什么的？')"></textarea></label>
+      <p class="muted">{{ t('标识用于 CLI：') }}<span class="mono">noderivo resources {{ businessForm.slug || 'business' }}</span></p>
+      <div class="form-actions right"><button type="button" class="secondary" @click="businessDialogOpen = false">{{ t('取消') }}</button><button :disabled="businessSaving">{{ businessSaving ? t('正在保存…') : (editingBusinessSlug ? t('保存') : t('创建业务')) }}</button></div>
     </form>
   </div>
 
   <div v-if="assignmentResource" class="modal-backdrop top">
     <form class="modal card" role="dialog" aria-modal="true" aria-labelledby="assignment-heading" @submit.prevent="saveBusinessAssignment">
-      <h2 id="assignment-heading">归属业务</h2>
+      <h2 id="assignment-heading">{{ t('归属业务') }}</h2>
       <p>{{ resourceDisplayName(assignmentResource) }} · {{ assignmentResource.tcp_port ? reviewEndpoint(assignmentResource) : assignmentResource.location_summary }}</p>
       <fieldset v-if="businesses.length" class="business-selector" :disabled="assignmentSaving">
-        <legend>选择此资源所属的业务（可多选）</legend>
+        <legend>{{ t('选择此资源所属的业务（可多选）') }}</legend>
         <label v-for="business in businesses" :key="business.id"><input v-model="assignmentIDs" type="checkbox" :value="business.id" /><span>{{ business.name }}</span></label>
       </fieldset>
-      <p v-else>当前空间还没有业务，可在「业务」页添加。</p>
-      <p v-if="assignmentError" class="error" role="alert">{{ assignmentError }}</p>
-      <div class="form-actions right"><button type="button" class="secondary" :disabled="assignmentSaving" @click="assignmentResource = null">取消</button><button :disabled="!assignmentChanged || assignmentSaving">{{ assignmentSaving ? '保存中…' : '保存归属' }}</button></div>
+      <p v-else>{{ t('当前空间还没有业务，可在「业务」页添加。') }}</p>
+      <p v-if="assignmentError" class="error" role="alert">{{ displayMessage(assignmentError) }}</p>
+      <div class="form-actions right"><button type="button" class="secondary" :disabled="assignmentSaving" @click="assignmentResource = null">{{ t('取消') }}</button><button :disabled="!assignmentChanged || assignmentSaving">{{ assignmentSaving ? t('保存中…') : t('保存归属') }}</button></div>
     </form>
   </div>
 
   <div v-if="resourcePickerOpen && resourcePickerBusiness" class="modal-backdrop top">
     <form class="modal card" role="dialog" aria-modal="true" aria-labelledby="resource-picker-title" @submit.prevent="saveResourcePicker">
-      <button class="close" type="button" aria-label="关闭" @click="resourcePickerOpen = false">×</button>
-      <p class="eyebrow">ADD RESOURCES</p><h2 id="resource-picker-title">添加资源到 {{ resourcePickerBusiness.name }}</h2>
-      <label>搜索<input v-model="resourcePickerQuery" type="search" placeholder="按名称、类型或位置搜索" autofocus /></label>
-      <fieldset class="business-selector resource-picker"><legend>选择已有资源（可多选）</legend><label v-for="resource in resourcePickerOptions" :key="resource.id" :class="{ disabled: resource.businesses.some((item) => item.id === resourcePickerBusiness?.id) }"><input v-model="resourcePickerIDs" type="checkbox" :value="resource.id" :disabled="resource.businesses.some((item) => item.id === resourcePickerBusiness?.id)" /><span><strong>{{ resourceDisplayName(resource) }}</strong><small>{{ resourceTypeLabel(resource) }} · {{ resourceConnectionLabel(resource) }} · {{ resourceContextLabel(resource) }}<template v-if="resource.businesses.some((item) => item.id === resourcePickerBusiness?.id)"> · 已关联</template></small></span></label><p v-if="!resourcePickerOptions.length" class="muted">没有符合条件的资源。</p></fieldset>
-      <p class="muted">这里只关联已有资源，不会创建或复制资源。</p>
-      <div class="form-actions right"><button type="button" class="secondary" @click="resourcePickerOpen = false">取消</button><button :disabled="resourcePickerSaving || !resourcePickerIDs.length">{{ resourcePickerSaving ? '正在添加…' : `添加 (${resourcePickerIDs.length})` }}</button></div>
+      <button class="close" type="button" :aria-label="t('关闭')" @click="resourcePickerOpen = false">×</button>
+      <p class="eyebrow">{{ t('添加资源') }}</p><h2 id="resource-picker-title">{{ t('添加资源到') }} {{ resourcePickerBusiness.name }}</h2>
+      <label>{{ t('搜索') }}<input v-model="resourcePickerQuery" type="search" :placeholder="t('按名称、类型或位置搜索')" autofocus /></label>
+      <fieldset class="business-selector resource-picker"><legend>{{ t('选择已有资源（可多选）') }}</legend><label v-for="resource in resourcePickerOptions" :key="resource.id" :class="{ disabled: resource.businesses.some((item) => item.id === resourcePickerBusiness?.id) }"><input v-model="resourcePickerIDs" type="checkbox" :value="resource.id" :disabled="resource.businesses.some((item) => item.id === resourcePickerBusiness?.id)" /><span><strong>{{ resourceDisplayName(resource) }}</strong><small>{{ resourceTypeLabel(resource) }} · {{ resourceConnectionLabel(resource) }} · {{ resourceContextLabel(resource) }}<template v-if="resource.businesses.some((item) => item.id === resourcePickerBusiness?.id)"> {{ t('· 已关联') }}</template></small></span></label><p v-if="!resourcePickerOptions.length" class="muted">{{ t('没有符合条件的资源。') }}</p></fieldset>
+      <p class="muted">{{ t('这里只关联已有资源，不会创建或复制资源。') }}</p>
+      <div class="form-actions right"><button type="button" class="secondary" @click="resourcePickerOpen = false">{{ t('取消') }}</button><button :disabled="resourcePickerSaving || !resourcePickerIDs.length">{{ resourcePickerSaving ? t('正在添加…') : t('添加 ({0})', resourcePickerIDs.length) }}</button></div>
     </form>
   </div>
 
   <div v-if="namingResource" class="modal-backdrop top">
     <form class="modal card" role="dialog" aria-modal="true" aria-labelledby="label-heading" @submit.prevent="saveLabel">
-      <h2 id="label-heading">{{ namingResource.display_label ? '修改名称' : '设置名称' }}</h2>
+      <h2 id="label-heading">{{ namingResource.display_label ? t('修改名称') : t('设置名称') }}</h2>
       <p>{{ endpointOrigin(namingResource) }}</p>
-      <label>显示名称<input v-model="displayLabel" autofocus maxlength="100" :required="!namingResource.display_label" placeholder="例如：订单后台" /></label>
+      <label>{{ t('显示名称') }}<input v-model="displayLabel" autofocus maxlength="100" :required="!namingResource.display_label" :placeholder="t('例如：订单后台')" /></label>
       <template v-if="namingResource.display_label">
-        <button type="button" class="link" :disabled="savingLabel || !displayLabel" @click="displayLabel = ''">清除显示名</button>
-        <p v-if="!displayLabel.trim()" class="muted">保存后恢复默认名称，仍可通过设备、地址或端口找到此资源。</p>
+        <button type="button" class="link" :disabled="savingLabel || !displayLabel" @click="displayLabel = ''">{{ t('清除显示名') }}</button>
+        <p v-if="!displayLabel.trim()" class="muted">{{ t('保存后恢复默认名称，仍可通过设备、地址或端口找到此资源。') }}</p>
       </template>
-      <p class="muted">CLI 标识：{{ namingResource.slug }}</p>
-      <p v-if="labelError" class="error" role="alert">{{ labelError }}</p>
-      <div class="form-actions right"><button type="button" class="secondary" :disabled="savingLabel" @click="namingResource = null">取消</button><button :disabled="savingLabel || (!namingResource.display_label && !displayLabel.trim())">保存</button></div>
+      <p class="muted">{{ t('CLI 标识：') }}{{ namingResource.slug }}</p>
+      <p v-if="labelError" class="error" role="alert">{{ displayMessage(labelError) }}</p>
+      <div class="form-actions right"><button type="button" class="secondary" :disabled="savingLabel" @click="namingResource = null">{{ t('取消') }}</button><button :disabled="savingLabel || (!namingResource.display_label && !displayLabel.trim())">{{ t('保存') }}</button></div>
     </form>
   </div>
   <div v-if="resourceDialogOpen" class="modal-backdrop top">
     <form class="modal card" role="dialog" aria-modal="true" aria-labelledby="resource-edit-title" @submit.prevent="saveResource">
-      <button class="close" type="button" aria-label="关闭" @click="resourceDialogOpen = false">×</button>
-      <p class="eyebrow">RESOURCE</p><h2 id="resource-edit-title">编辑资源</h2>
-      <label>名称 *<input v-model="resourceForm.name" maxlength="100" required /></label>
-      <label>标识 *<input v-model="resourceForm.slug" maxlength="63" pattern="[a-z0-9][a-z0-9-]*" required /></label>
-      <fieldset class="business-selector"><legend>关联业务（可选、可多选）</legend><label v-for="business in businesses" :key="business.id"><input v-model="resourceForm.businessIDs" type="checkbox" :value="business.id" /> <span>{{ business.name }}</span></label></fieldset>
-      <p class="muted">连接地址、Node、Agent、类型和运行位置由系统管理，不能在这里修改。</p>
-      <div class="form-actions right"><button type="button" class="secondary" @click="resourceDialogOpen = false">取消</button><button :disabled="resourceSaving">{{ resourceSaving ? '正在保存…' : '保存' }}</button></div>
+      <button class="close" type="button" :aria-label="t('关闭')" @click="resourceDialogOpen = false">×</button>
+      <p class="eyebrow">{{ t('资源') }}</p><h2 id="resource-edit-title">{{ t('编辑资源') }}</h2>
+      <label>{{ t('名称 *') }}<input v-model="resourceForm.name" maxlength="100" required /></label>
+      <label>{{ t('标识 *') }}<input v-model="resourceForm.slug" maxlength="63" pattern="[a-z0-9][a-z0-9-]*" required /></label>
+      <fieldset class="business-selector"><legend>{{ t('关联业务（可选、可多选）') }}</legend><label v-for="business in businesses" :key="business.id"><input v-model="resourceForm.businessIDs" type="checkbox" :value="business.id" /> <span>{{ business.name }}</span></label></fieldset>
+      <p class="muted">{{ t('连接地址、Node、Agent、类型和运行位置由系统管理，不能在这里修改。') }}</p>
+      <div class="form-actions right"><button type="button" class="secondary" @click="resourceDialogOpen = false">{{ t('取消') }}</button><button :disabled="resourceSaving">{{ resourceSaving ? t('正在保存…') : t('保存') }}</button></div>
     </form>
   </div>
 
   <div v-if="selectedContainer" class="modal-backdrop top">
     <section class="modal card" role="dialog" aria-modal="true" aria-labelledby="container-title">
-      <button class="close" aria-label="关闭" @click="selectedContainer = null">×</button>
-      <p class="eyebrow">CONTAINER DETAIL</p><h2 id="container-title">{{ selectedContainer.name }}</h2>
+      <button class="close" :aria-label="t('关闭')" @click="selectedContainer = null">×</button>
+      <p class="eyebrow">{{ t('容器详情') }}</p><h2 id="container-title">{{ selectedContainer.name }}</h2>
       <p class="mono muted">{{ selectedContainer.container_id }}</p>
-      <div class="facts"><span>Image</span><strong>{{ selectedContainer.image }}</strong><span>State</span><strong>{{ selectedContainer.state }} · {{ selectedContainer.status }}</strong><span>Health</span><strong>{{ selectedContainer.details_collected_at ? (selectedContainer.health_status || '未配置健康检查') : '—' }}</strong><span>Restarts / Exit</span><strong>{{ selectedContainer.details_collected_at ? selectedContainer.restart_count : '—' }} / {{ selectedContainer.exit_code ?? '—' }}</strong><span>Compose</span><strong>{{ selectedContainer.compose_project || '—' }}<template v-if="selectedContainer.compose_service"> / {{ selectedContainer.compose_service }}</template></strong><span>详情采样</span><strong>{{ selectedContainer.details_collected_at || '详情读取失败或尚未采集' }}</strong></div>
-      <h3>容器访问入口</h3><p v-if="!containerEndpoints.length" class="muted">暂未发现 TCP 端口。容器声明端口或 Agent 能读取的监听端口会自动出现在这里。</p><div v-else v-for="endpoint in containerEndpoints" :key="endpoint.id" class="business-service"><span><strong>{{ endpoint.needs_review ? reviewEndpoint(endpoint) : resourceDisplayName(endpoint) + ' · ' + endpoint.tcp_port + '/TCP' }}</strong><small>{{ endpoint.needs_review ? '用途待确认' : '已收录资源' }} · {{ endpointEvidenceLabel(endpoint) }} · {{ resourceStatusLabel(endpoint) }}</small></span><button v-if="resourcePrimaryAction(endpoint)" @click="selectedContainer = null; openResourceAction(endpoint)">{{ resourceActionLabel(resourcePrimaryAction(endpoint)) }}</button><button class="secondary" @click="selectedContainer = null; showResource(endpoint)">资源详情</button></div>
-      <h3>Docker Ports</h3><p v-if="!selectedContainer.ports?.length" class="muted">没有发布端口。</p><ul v-else class="ports"><li v-for="port in selectedContainer.ports" :key="formatPort(port)" class="mono">{{ formatPort(port) }}</li></ul>
+      <div class="facts"><span>Image</span><strong>{{ selectedContainer.image }}</strong><span>State</span><strong>{{ selectedContainer.state }} · {{ selectedContainer.status }}</strong><span>Health</span><strong>{{ selectedContainer.details_collected_at ? (selectedContainer.health_status || t('未配置健康检查')) : '—' }}</strong><span>Restarts / Exit</span><strong>{{ selectedContainer.details_collected_at ? selectedContainer.restart_count : '—' }} / {{ selectedContainer.exit_code ?? '—' }}</strong><span>Compose</span><strong>{{ selectedContainer.compose_project || '—' }}<template v-if="selectedContainer.compose_service"> / {{ selectedContainer.compose_service }}</template></strong><span>{{ t('详情采样') }}</span><strong>{{ selectedContainer.details_collected_at || t('详情读取失败或尚未采集') }}</strong></div>
+      <h3>{{ t('容器访问入口') }}</h3><p v-if="!containerEndpoints.length" class="muted">{{ t('暂未发现 TCP 端口。容器声明端口或 Agent 能读取的监听端口会自动出现在这里。') }}</p><div v-else v-for="endpoint in containerEndpoints" :key="endpoint.id" class="business-service"><span><strong>{{ endpoint.needs_review ? reviewEndpoint(endpoint) : resourceDisplayName(endpoint) + ' · ' + endpoint.tcp_port + '/TCP' }}</strong><small>{{ endpoint.needs_review ? t('用途待确认') : t('已收录资源') }} · {{ endpointEvidenceLabel(endpoint) }} · {{ resourceStatusLabel(endpoint) }}</small></span><button v-if="resourcePrimaryAction(endpoint)" @click="selectedContainer = null; openResourceAction(endpoint)">{{ resourceActionLabel(resourcePrimaryAction(endpoint)) }}</button><button class="secondary" @click="selectedContainer = null; showResource(endpoint)">{{ t('资源详情') }}</button></div>
+      <h3>Docker Ports</h3><p v-if="!selectedContainer.ports?.length" class="muted">{{ t('没有发布端口。') }}</p><ul v-else class="ports"><li v-for="port in selectedContainer.ports" :key="formatPort(port)" class="mono">{{ formatPort(port) }}</li></ul>
     </section>
   </div>
 </template>
