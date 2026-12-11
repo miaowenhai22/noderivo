@@ -1,4 +1,4 @@
-# Join the hosted platform
+# Try NodeRivo online
 
 NodeRivo operates the Controller and default Gateway. You need an email inbox to register. [Create an account](https://console.noderivo.com/#/account/signup) · [Sign in](https://console.noderivo.com/)
 

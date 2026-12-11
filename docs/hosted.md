@@ -1,4 +1,4 @@
-# 加入官方托管平台
+# 在线试用 NodeRivo
 
 使用官方平台时，Controller 和默认 Gateway 由 NodeRivo 运营。准备一个能收信的邮箱即可创建账号。[创建账号](https://console.noderivo.com/#/account/signup) · [已有账号登录](https://console.noderivo.com/)
 

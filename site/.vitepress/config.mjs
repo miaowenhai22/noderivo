@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const site = fileURLToPath(new URL('../', import.meta.url))
 const pages = [
   ['README.md', '首页', 'Overview'],
-  ['docs/hosted.md', '加入官方平台', 'Join the hosted platform'],
+  ['docs/hosted.md', '在线试用', 'Try NodeRivo online'],
   ['docs/quickstart.md', '自建快速开始', 'Local quickstart'],
   ['docs/console.md', '使用控制台', 'Use the console'],
   ['docs/self-hosting.md', '自建部署', 'Self-hosting'],
@@ -30,6 +30,9 @@ for (const language of ['en', 'zh']) {
     if (file === 'README.md') {
       // The repository keeps both READMEs at the root; the site places each homepage beside its guides.
       const source = resolve(site, '..', chinese ? 'README.zh-CN.md' : 'README.md')
+      const screenshot = 'resource-list-' + language + '.png'
+      mkdirSync(resolve(dirname(target), 'media'), { recursive: true })
+      copyFileSync(resolve(site, '../media', screenshot), resolve(dirname(target), 'media', screenshot))
       const homepage = readFileSync(source, 'utf8')
         .replace('](README.zh-CN.md)', '](/zh/)')
         .replace('](README.md)', '](/en/)')

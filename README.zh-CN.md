@@ -1,31 +1,27 @@
-# NodeRivo
+# NodeRivo · 把服务器上的服务变成团队可搜索的连接清单
 
 [English](README.md) | 简体中文
 
-NodeRivo 帮助团队发现服务器上的服务，并从浏览器或本地工具访问它们。例如，你可以找到某台机器上的 PostgreSQL 端口，用 CLI 建立本机回环连接，再用自己的数据库客户端登录。Agent 从目标机器主动出站，应用继续使用原有的账号和权限。
+「订单库在哪台机器？后台从哪打开？」如果你维护 Linux 服务器，或经常要找同事问服务地址，NodeRivo 可以把机器上发现的服务列在一个工作空间里。搜到名字，就能打开已启用的网页，或拿到 SSH、数据库的连接命令。
 
-[官方文档](https://docs.noderivo.com/) · [中文文档](https://docs.noderivo.com/zh/) · [English documentation](https://docs.noderivo.com/en/) · [官方控制台](https://console.noderivo.com/)
+**[在线试用](https://console.noderivo.com/#/account/signup)** · [本地自建](docs/quickstart.md) · [已有账号登录](https://console.noderivo.com/)
 
-## 可以用它做什么
+![控制台示例：app-01 的资源清单列出了可打开的网页后台、SSH 入口和监听 5432 的订单数据库。](media/resource-list-zh.png)
 
-- **发现资源**：采集宿主机监听和容器入口，按机器、名称或端口查找。
-- **组织团队资源**：按工作空间隔离成员和机器，把相关资源归到同一个业务。
-- **访问目标**：通过 CLI 连接 SSH、PostgreSQL 或 TCP 服务；通过负责人启用的 HTTP Profile 在浏览器打开服务。
+*控制台示例数据。网页后台直接在浏览器打开；数据库通过 CLI 建立连接，再用自己的数据库客户端登录。*
 
-## 开始使用
+## 第一次试用：找到一个真实服务
 
-| 方式 | 第一步 | 如何确认成功 |
-| --- | --- | --- |
-| 官方托管 | [创建账号](https://console.noderivo.com/#/account/signup)，验证邮箱后登录。在「基础设施」添加机器并安装 Agent，或让已有团队的负责人添加你的用户名。 | 机器上线或团队空间出现在空间选择器中。[加入指南](docs/hosted.md) |
-| 完全自建 | 准备 Docker Compose v2 和 Go 1.25，复制 `.env.example` 为 `.env`，按[本地快速开始](docs/quickstart.md)配置数据库密码、管理员摘要和默认网关文件。 | 从仓库根目录运行以下命令，打开 `http://localhost:8088`，用初始管理员账号登录。 |
+用可收信的邮箱注册，打开验证邮件，设置用户名和密码。官方平台已经运行控制台和默认网关，登录后会看到自己的空工作空间。
 
-```sh
-make compose-config
-docker compose --env-file .env -f deploy/compose.yaml up -d --build
-curl -fsS http://localhost:8088/healthz
-```
+- **团队已经在用？** 把用户名发给空间负责人。对方添加你后，刷新控制台、切换到团队空间，打开「资源」，搜索你熟悉的服务名或端口。
+- **用自己的机器试？** 准备一台有 sudo 或 root 权限的 Linux amd64 机器。在「基础设施」点「接入服务器」，按页面指引在该机器上安装 Agent。等机器显示在线并完成首次采集，再打开「资源」。例如，机器上运行着监听 5432 的 PostgreSQL 时，可以搜索 `5432`，打开对应资源查看运行位置和连接方式。
 
-此版本面向全新安装。远程接入真实机器需要 HTTPS 和可达的 Gateway，详见[自建部署](docs/self-hosting.md)。
+[查看托管试用步骤](docs/hosted.md) · [如何从控制台访问资源](docs/console.md) · [完整中文文档](https://docs.noderivo.com/zh/)
+
+## 自己部署
+
+想在本机启动控制台，可按[本地快速开始](docs/quickstart.md)用 Docker Compose 和全新数据库卷运行。需要从其他机器访问服务时，再按[自建部署指南](docs/self-hosting.md)配置 HTTPS 和网关。
 
 ## 组件如何协作
 

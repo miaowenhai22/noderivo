@@ -1,29 +1,29 @@
-# NodeRivo
+# NodeRivo · A searchable directory of services on your servers
 
 English | [简体中文](README.zh-CN.md)
 
-NodeRivo lets teams discover infrastructure resources and connect to them from a browser or a local client. An Agent runs on each managed machine. Workspaces group users and resources, and Gateways carry session traffic.
+“Which machine runs the orders database? Where do I open the admin dashboard?” If you manage Linux servers or regularly ask teammates for service addresses, NodeRivo gives your team one place to find them. Search by name, open a web service with browser access enabled, or copy a connection command for SSH or your database client.
 
-[Official documentation](https://docs.noderivo.com/)　[English](https://docs.noderivo.com/en/) · [简体中文](https://docs.noderivo.com/zh/)
+**[Try it online](https://console.noderivo.com/#/account/signup)** · [Self-host locally](en/docs/quickstart.md) · [Sign in](https://console.noderivo.com/)
 
-| What would you like to do? | Start here |
-| --- | --- |
-| Use the hosted service | [Create an account](https://console.noderivo.com/#/account/signup), [sign in](https://console.noderivo.com/) or [join your team](en/docs/hosted.md). |
-| Run your own instance | [Start a local console](en/docs/quickstart.md), then [deploy a Gateway](en/docs/self-hosting.md). |
-| Access an existing resource | [Find a resource in the console](en/docs/console.md). |
-| Understand or contribute to the code | [Architecture](en/ARCHITECTURE.md), [security](en/SECURITY.md) and [contributing](en/CONTRIBUTING.md). |
+![Example console showing three resources on app-01: a web dashboard, SSH access, and the orders database listening on port 5432.](media/resource-list-en.png)
 
-## First local startup
+*Console with sample data. Open the dashboard in your browser, or start a CLI connection and sign in to PostgreSQL with your usual database client.*
 
-After setting the database passwords, administrator hash and default Gateway file as described in the [quickstart](en/docs/quickstart.md), run these commands from the repository root:
+## First try: find a real service
 
-```sh
-make compose-config
-docker compose --env-file .env -f deploy/compose.yaml up -d --build
-curl -fsS http://localhost:8088/healthz
-```
+Register with an email address, open the verification message, and set a username and password. The hosted service runs the console and default Gateway for you. Your personal workspace starts empty.
 
-Open `http://localhost:8088` and sign in. To connect real machines, configure HTTPS and a reachable Gateway. For example, discover a PostgreSQL port, start a local CLI listener, then use your database client and its existing credentials.
+- **Joining a team?** Give your username to the workspace owner. Once added, refresh the console, switch to the team's workspace, and open **Resources**. Search for a service name or port you recognize.
+- **Trying your own machine?** Use a Linux amd64 machine where you have sudo or root access. Open **Infrastructure → Connect server** and follow the instructions to install the Agent on that machine. Once it comes online and reports its first inventory, open **Resources**. For example, if PostgreSQL is listening on port 5432, search for `5432` and open the resource to see where it runs and how to connect.
+
+[Hosted walkthrough](en/docs/hosted.md) · [Access resources from the console](en/docs/console.md) · [Full documentation](https://docs.noderivo.com/en/)
+
+## Run it yourself
+
+To start a local console with Docker Compose and a fresh database volume, follow the [local quickstart](en/docs/quickstart.md). For remote access to services, configure HTTPS and a reachable Gateway using the [self-hosting guide](en/docs/self-hosting.md).
+
+[Architecture](en/ARCHITECTURE.md) · [Security](en/SECURITY.md) · [Contributing](en/CONTRIBUTING.md)
 
 ## Development and license
 
