@@ -1,5 +1,7 @@
 # 在线试用 NodeRivo
 
+[English](../en/docs/hosted.md) | 简体中文
+
 使用官方平台时，Controller 和默认 Gateway 由 NodeRivo 运营。准备一个能收信的邮箱即可创建账号。[创建账号](https://console.noderivo.com/#/account/signup) · [已有账号登录](https://console.noderivo.com/)
 
 ## 创建账号并进入工作空间
@@ -23,3 +25,5 @@
 Agent 需要能主动连接托管控制器和分配的网关，也需要能从服务器访问目标服务。若目标是网页后台，由空间负责人确认并启用该资源的 HTTP/1.1 浏览器访问后，有权限的成员即可点「打开网页」。
 
 默认使用官方数据网关。需要由自己承载资源流量时，先由托管平台运营者登记专属 Gateway，再由空间负责人选择该入口。如果需要自行运维账号、控制器和数据库，请参阅[完全自建](self-hosting.md)。
+
+接入后，按[控制台指南](console.md)查找资源、选择连接方式。要了解谁能访问目标以及目标如何验证身份，请阅读[安全边界](../SECURITY.zh-CN.md)。

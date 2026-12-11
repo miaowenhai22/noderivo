@@ -1,5 +1,7 @@
 # 自建与运行范围
 
+[English](../en/docs/self-hosting.md) | 简体中文
+
 首次启动时，Controller 在 PostgreSQL 17 空库执行 `server/internal/database/schema/001_initial.sql`，创建管理员和初始空间。使用已有的首版候选库时，先备份并确认旧迁移已完整执行到 057。
 
 从[本地启动](quickstart.md)开始。Compose 示例提供 PostgreSQL、Server 和 Web/Nginx，默认仅在本机回环地址发布 Console。数据库数据存放在 Compose volume 中。

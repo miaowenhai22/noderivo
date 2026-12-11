@@ -1,5 +1,7 @@
 # Frequently asked questions
 
+English | [简体中文](../../docs/faq.md)
+
 ## Can I choose the region?
 Owners can select among routes registered for their workspace. A machine can inherit the workspace route or use its own override.
 

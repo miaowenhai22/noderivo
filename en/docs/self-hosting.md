@@ -1,5 +1,7 @@
 # Deploy your own platform
 
+English | [简体中文](../../docs/self-hosting.md)
+
 On first start the Controller applies `server/internal/database/schema/001_initial.sql` to an empty PostgreSQL 17 database, then creates the administrator and initial workspace. To reuse a pre-release database, back it up and complete the earlier migrations through 057 first.
 
 Start with the [local console](quickstart.md). Compose runs PostgreSQL, the Controller and Web/Nginx. The database persists in a named volume.

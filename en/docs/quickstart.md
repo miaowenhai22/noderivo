@@ -1,5 +1,7 @@
 # Start a local console
 
+English | [简体中文](../../docs/quickstart.md)
+
 Install Docker Compose v2, Go 1.25, Python 3, Make, Bash and OpenSSL. Run the following from the source root against a fresh database volume. The local console lets you try sign-in, workspace navigation and the resource catalog. To connect real machines, also [deploy a Gateway](self-hosting.md).
 
 ## 1. Set the initial credentials

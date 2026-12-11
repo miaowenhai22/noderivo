@@ -1,5 +1,7 @@
 # Troubleshooting
 
+English | [简体中文](../../docs/troubleshooting.md)
+
 ## The console starts with an empty catalog
 Check the selected workspace, machine status and last inventory report. Clear resource filters and inspect hidden entries.
 

@@ -8,8 +8,8 @@ const site = fileURLToPath(new URL('../', import.meta.url))
 const pages = [
   ['README.md', '首页', 'Overview'],
   ['docs/hosted.md', '在线试用', 'Try NodeRivo online'],
-  ['docs/quickstart.md', '自建快速开始', 'Local quickstart'],
   ['docs/console.md', '使用控制台', 'Use the console'],
+  ['docs/quickstart.md', '自建快速开始', 'Local quickstart'],
   ['docs/self-hosting.md', '自建部署', 'Self-hosting'],
   ['ARCHITECTURE.md', '系统架构', 'Architecture'],
   ['docs/faq.md', '常见问题', 'FAQ'],
@@ -20,6 +20,19 @@ const pages = [
 const sourceDir = resolve(site, '.pages')
 rmSync(sourceDir, { recursive: true, force: true })
 const locales = {}
+// The public repository uses root-level English references and paired guide directories.
+function sourceFile(file, language) {
+  if (file.startsWith('docs/')) return language === 'zh' ? file : 'en/' + file
+  return language === 'zh' ? file.replace('.md', '.zh-CN.md') : file
+}
+
+const routes = new Map()
+for (const language of ['en', 'zh']) {
+  for (const [file] of pages) {
+    routes.set(resolve(site, '..', sourceFile(file, language)),
+      '/' + language + '/' + (file === 'README.md' ? '' : file.replace(/\.md$/, '')))
+  }
+}
 for (const language of ['en', 'zh']) {
   const chinese = language === 'zh'
   const sidebar = []
@@ -27,20 +40,18 @@ for (const language of ['en', 'zh']) {
     const name = file === 'README.md' ? 'index.md' : file
     const target = resolve(sourceDir, language, name)
     mkdirSync(dirname(target), { recursive: true })
+    const source = resolve(site, '..', sourceFile(file, language))
+    const markdown = readFileSync(source, 'utf8')
+      .replace(/\]\(([^():#\s]+\.md)(#[^)]*)?\)/g, (link, path, anchor) => {
+        const route = routes.get(resolve(dirname(source), path))
+        return route ? '](' + route + (anchor || '') + ')' : link
+      })
+      .replaceAll('](https://docs.noderivo.com/', '](/')
+    writeFileSync(target, markdown)
     if (file === 'README.md') {
-      // The repository keeps both READMEs at the root; the site places each homepage beside its guides.
-      const source = resolve(site, '..', chinese ? 'README.zh-CN.md' : 'README.md')
       const screenshot = 'resource-list-' + language + '.png'
       mkdirSync(resolve(dirname(target), 'media'), { recursive: true })
       copyFileSync(resolve(site, '../media', screenshot), resolve(dirname(target), 'media', screenshot))
-      const homepage = readFileSync(source, 'utf8')
-        .replace('](README.zh-CN.md)', '](/zh/)')
-        .replace('](README.md)', '](/en/)')
-        .replaceAll('](en/', '](')
-        .replaceAll('](https://docs.noderivo.com/', '](/')
-      writeFileSync(target, homepage)
-    } else {
-      copyFileSync(resolve(site, '..', chinese ? '.' : 'en', file), target)
     }
     sidebar.push({ text: chinese ? zh : en, link: '/' + language + '/' + (name === 'index.md' ? '' : name.replace(/\.md$/, '')) })
   }

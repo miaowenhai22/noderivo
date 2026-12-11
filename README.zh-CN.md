@@ -25,10 +25,10 @@
 
 ## 组件如何协作
 
-Controller 负责登录、授权、目标选择和审计，PostgreSQL 保存配置与资源状态。Gateway 承载会话流量。Agent 在目标机器采集信息，并连接到分配的 Gateway。Web 控制台和 CLI 是用户入口。官方托管与自建使用相同的 Gateway 实现。[系统架构](ARCHITECTURE.md)
+Controller 负责登录、授权、目标选择和审计，PostgreSQL 保存配置与资源状态。Gateway 承载会话流量。Agent 在目标机器采集信息，并连接到分配的 Gateway。Web 控制台和 CLI 是用户入口。官方托管与自建使用相同的 Gateway 实现。[系统架构](ARCHITECTURE.zh-CN.md)
 
 ## 开发与许可证
 
-在仓库根目录执行 `go test ./...`。Web 控制台位于 `web/`，使用 Node.js 22 执行 `npm ci && npm run build`。数据库集成测试、文档构建与贡献要求见[贡献指南](CONTRIBUTING.md)，安全边界见[安全说明](SECURITY.md)。
+在仓库根目录执行 `go test ./...`。Web 控制台位于 `web/`，使用 Node.js 22 执行 `npm ci && npm run build`。数据库集成测试、文档构建与贡献要求见[贡献指南](CONTRIBUTING.zh-CN.md)，安全边界见[安全说明](SECURITY.zh-CN.md)。
 
 项目原创代码和随附文档使用 **AGPL-3.0-only**。修改版通过网络与用户交互时，须按第 13 条向这些用户提供取得该版本对应源码的途径。许可证全文见仓库根目录 `LICENSE`。第三方组件沿用各自的许可证。

@@ -1,5 +1,7 @@
 # 启动本地控制台
 
+[English](../en/docs/quickstart.md) | 简体中文
+
 准备 Docker Compose v2、Go 1.25、Python 3、Make、Bash 和 OpenSSL。在源码根目录操作，使用全新的数据库卷。这个示例可以体验登录、工作空间和资源目录。连接真实机器还需要部署数据网关，见[自建部署](self-hosting.md)。
 
 ## 1. 配置首次登录

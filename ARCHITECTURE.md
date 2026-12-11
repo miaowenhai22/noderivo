@@ -1,30 +1,32 @@
-# 系统架构
+# Architecture
 
-NodeRivo 由 Controller、Gateway、Agent、Web 控制台和 CLI 组成。配置与授权集中在 Controller，业务数据经过为目标机器选定的 Gateway。
+English | [简体中文](ARCHITECTURE.zh-CN.md)
+
+The Controller authenticates users, selects a Gateway, resolves allowed targets and records audits. PostgreSQL stores identities, inventory and configuration.
 
 ```text
-控制连接
-  Web / CLI ── 登录、选择资源、请求授权 ──→ Controller ──→ PostgreSQL
-  Agent     ── 注册、心跳、采集结果 ─────→ Controller
+Control
+  Web / CLI ──── sign in, select a resource, request access ──→ Controller → PostgreSQL
+  Agent     ──── registration, heartbeat, inventory ──────────→ Controller
 
-数据连接
-  浏览器 / CLI ──→ Gateway ←── Agent ──→ 已授权的目标地址与端口
+Data
+  Browser / CLI ──→ Gateway ←── Agent ──→ authorized address and port
 ```
 
-## 从机器到可访问的资源
+## From a machine to a resource
 
-| 对象 | 用途 |
+| Object | What it represents |
 | --- | --- |
-| Workspace | 隔离机器、资源、成员和访问权限。平台管理员与空间负责人承担不同职责。 |
-| Node 与 Agent | Node 表示受管机器。Agent 主动建立控制连接，上报监听端口和容器证据。 |
-| Resource 与 Placement | Resource 是用户查找和授权的对象。Placement 记录它在哪台机器运行及可以拨号的目标。 |
-| Business | 用业务名称组织已有资源，便于查找，成员权限仍由 Workspace 管理。 |
+| Workspace | The boundary for members, machines, and resource permissions. Platform administrators and workspace owners have different responsibilities. |
+| Node and Agent | A node represents a managed machine. Its Agent connects outbound and reports listening ports and container endpoints. |
+| Resource and placement | Users find and request access to a resource. A placement identifies the machine and target address the Agent can reach. |
+| Business | A group of related resources for easier navigation. Workspace membership governs access. |
 
-## 一次连接
+## What happens when you connect
 
-1. 用户在 Console 或 CLI 选择资源。Controller 校验身份、空间成员关系、访问策略和目标位置。
-2. Controller 按机器覆盖、空间选择和部署默认值决定 Gateway，并通知 Agent 建立数据连接。
-3. CLI 在本机回环地址监听。浏览器则使用资源独立域名和已启用的 HTTP Profile。网关承载用户与 Agent 的连接，Agent 只拨号到授权目标。
-4. Controller 维护审计和会话生命周期。单实例重启会中断活动访问，用户可重新发起授权。
+1. Select a resource in the console or CLI. The Controller checks your identity, workspace membership, access policy, and target placement.
+2. The Controller selects a Gateway using the machine override, workspace setting, or deployment default, in that order. It instructs the Agent to connect to that Gateway.
+3. For CLI access, connect your client to the local loopback listener. For browser access, open the enabled HTTP Profile on its resource-specific origin. The Gateway carries session traffic, and the Agent dials the authorized target.
+4. The Controller tracks the session and records its audit events. If a single-instance Controller restarts, request a new connection.
 
-托管与自建使用同一套 Gateway。自建默认线路可省略 `official` 字段。运营者明确标记为官方的线路才执行按空间计数的小时启动次数与并发配额。[自建部署](docs/self-hosting.md) · [安全边界](SECURITY.md)
+Hosted and self-managed Gateways share the same implementation. The Controller limits session starts per hour and concurrent sessions per workspace only to routes an operator explicitly marks as official. [Security](SECURITY.md) · [Self-hosting](en/docs/self-hosting.md)

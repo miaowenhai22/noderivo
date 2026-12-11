@@ -23,7 +23,7 @@ Register with an email address, open the verification message, and set a usernam
 
 To start a local console with Docker Compose and a fresh database volume, follow the [local quickstart](en/docs/quickstart.md). For remote access to services, configure HTTPS and a reachable Gateway using the [self-hosting guide](en/docs/self-hosting.md).
 
-[Architecture](en/ARCHITECTURE.md) · [Security](en/SECURITY.md) · [Contributing](en/CONTRIBUTING.md)
+[Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ## Development and license
 
