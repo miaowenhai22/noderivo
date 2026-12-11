@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-“Which machine runs the orders database? Where do I open the admin dashboard?” If you manage Linux servers or regularly ask teammates for service addresses, NodeRivo gives your team one place to find them. Search by name, open a web service with browser access enabled, or copy a connection command for SSH or your database client.
+**Reach services on your servers without opening their ports to the internet.** With hosted NodeRivo, install the Agent on a Linux server. It connects outbound and discovers services. Your team can find the orders database or admin dashboard by name without adding an inbound firewall rule or setting up router port forwarding for each service.
 
 **[Try it online](https://console.noderivo.com/#/account/signup)** · [Self-host locally](en/docs/quickstart.md) · [Sign in](https://console.noderivo.com/)
 
