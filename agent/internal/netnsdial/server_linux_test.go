@@ -6,6 +6,8 @@ import (
 	"net"
 	"os"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestListenerAddressUsesCurrentListener(t *testing.T) {
@@ -32,5 +34,23 @@ func TestContainerIDCannotNamePIDOrPath(t *testing.T) {
 	}
 	if !validContainerID("0123456789abcdef") {
 		t.Fatal("valid ID rejected")
+	}
+}
+
+func TestWildcardCanReachIPv4WithoutRedirectingExplicitIPv6(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	port := listener.Addr().(*net.TCPAddr).Port
+	fd, err := connectListener(net.IPv6unspecified, port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unix.Close(fd)
+	if fd, err := connectListener(net.IPv6loopback, port); err == nil {
+		unix.Close(fd)
+		t.Fatal("explicit ::1 listener was redirected to IPv4")
 	}
 }

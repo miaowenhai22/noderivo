@@ -92,7 +92,7 @@ func ServeAccepted(conn *net.UnixConn, dockerSocket string, agentUID uint32) err
 	if err := unix.Setns(int(namespace.Fd()), unix.CLONE_NEWNET); err != nil {
 		return replyError(conn, "namespace_denied")
 	}
-	fd, err := connectInNamespace(address, request.Port)
+	fd, err := connectListener(address, request.Port)
 	if err != nil {
 		return replyError(conn, "connection_failed")
 	}
@@ -167,7 +167,7 @@ func validContainerID(id string) bool {
 	return true
 }
 
-// listenerAddress chooses loopback for wildcard listeners. A listener bound
+// listenerAddress preserves IPv6 wildcards for dual-stack dialing. A listener bound
 // to a specific address must match exactly one current Docker attachment.
 // This avoids the old alphabetical-network choice entirely.
 func listenerAddress(pid, port int, networks map[string]struct {
@@ -212,7 +212,7 @@ func listenerAddress(pid, port int, networks map[string]struct {
 				if ip.To4() != nil {
 					return net.IPv4(127, 0, 0, 1), nil
 				}
-				candidates = append(candidates, net.IPv6loopback)
+				candidates = append(candidates, net.IPv6unspecified)
 			} else if ip.IsLoopback() || attached[ip.String()] {
 				candidates = append(candidates, ip)
 			}
@@ -240,6 +240,18 @@ func procAddress(raw string) (net.IP, error) {
 		value[i+1], value[i+2] = value[i+2], value[i+1]
 	}
 	return net.IP(value), nil
+}
+
+// A dual-stack wildcard can accept IPv4 even when the namespace has no ::1.
+func connectListener(address net.IP, port int) (int, error) {
+	if address.Equal(net.IPv6unspecified) {
+		fd, err := connectInNamespace(net.IPv6loopback, port)
+		if err == nil {
+			return fd, nil
+		}
+		address = net.IPv4(127, 0, 0, 1)
+	}
+	return connectInNamespace(address, port)
 }
 
 func connectInNamespace(address net.IP, port int) (int, error) {
