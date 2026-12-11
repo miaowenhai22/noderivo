@@ -7,20 +7,18 @@ const languages = [
   { code: 'zh-CN', name: '简体中文' },
   { code: 'en', name: 'English' },
 ] as const
-
-function selectLanguage(event: Event) {
-  const code = (event.target as HTMLSelectElement).value
-  if (code === 'zh-CN' || code === 'en') setLocale(code)
-}
 </script>
 
 <template>
-  <label v-if="inMenu" class="menu-language">
-    <span><span lang="zh-CN">语言</span> / <span lang="en">Language</span></span>
-    <select :value="locale" @change="selectLanguage">
-      <option v-for="language in languages" :key="language.code" :value="language.code" :lang="language.code">{{ language.name }}</option>
-    </select>
-  </label>
+  <div v-if="inMenu" class="menu-language" role="group" aria-label="语言 / Language">
+    <small><span lang="zh-CN">语言</span> / <span lang="en">Language</span></small>
+    <div class="language-options">
+      <button v-for="language in languages" :key="language.code" type="button" :lang="language.code"
+        :aria-pressed="locale === language.code" @click="setLocale(language.code)">
+        <span class="language-check" aria-hidden="true">{{ locale === language.code ? '✓' : '' }}</span>{{ language.name }}
+      </button>
+    </div>
+  </div>
   <div v-else class="auth-languages" role="group" aria-label="语言 / Language">
     <template v-for="(language, index) in languages" :key="language.code">
       <span v-if="index" aria-hidden="true">·</span>
@@ -35,7 +33,11 @@ function selectLanguage(event: Event) {
 .auth-languages button { padding: 8px 2px; color: inherit; background: transparent; font-size: 13px; font-weight: 400; }
 .auth-languages button[aria-pressed="true"] { font-weight: 700; }
 .auth-languages button:hover { color: inherit; background: transparent; text-decoration: underline; }
-.menu-language { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 8px 15px; white-space: nowrap; }
-.menu-language select { width: auto; margin: 0; padding: 5px; font-size: 13px; }
-.menu-language select:focus-visible { outline: 2px solid currentColor; }
+.menu-language { padding: 8px 10px; }
+.menu-language small { display: block; margin: 0 5px 4px; color: var(--muted, #627168); }
+.language-options { display: flex; gap: 4px; }
+.language-options button { display: inline-flex; align-items: center; gap: 3px; min-height: 40px; padding: 6px 8px; white-space: nowrap; font-size: 14px; font-weight: 400; }
+.language-options button[aria-pressed="true"] { background: var(--surface-hover, #edf5f0); font-weight: 700; }
+.language-options button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.language-check { width: 1em; }
 </style>
