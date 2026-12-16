@@ -8,7 +8,7 @@
 
 ### 从公开仓生成安装包
 
-在打包机检出[公开源码中首次将 BUNDLE 更新为 0.1.2-r1 的提交](https://github.com/miaowenhai22/noderivo/commits/main/deploy/self-hosted/images.env)，保留脚本执行权限，在源码根目录用 POSIX shell 和 Python 3.10+ 执行。校验命令适用于 Linux，macOS 可用 `shasum -a 256 -c SHA256SUMS`。
+在打包机检出[0.1.2-r1 固定打包提交](https://github.com/miaowenhai22/noderivo/tree/ac3d3ca74f09a597f069e1080c6d22aa799b50b7)，保留脚本执行权限，在源码根目录用 POSIX shell 和 Python 3.10+ 执行。校验命令适用于 Linux，macOS 可用 `shasum -a 256 -c SHA256SUMS`。
 
 ```sh
 scripts/package-self-hosted.sh
@@ -17,6 +17,8 @@ sha256sum -c SHA256SUMS
 ```
 
 将 `noderivo-self-hosted-0.1.2-r1.tar.gz` 和 `SHA256SUMS` 一起交给安装主机。目标机无需源码、Git、Go 或 Node.js。此包会联网拉取镜像，应用镜像见 [Server](https://github.com/noderivo/images/pkgs/container/server) 和 [Web](https://github.com/noderivo/images/pkgs/container/web)。
+
+归档 SHA-256 校验值 `349f56b1da66e3e8e2e00bd2269fe24c880ffaed5700c871c00942b98159607d`
 
 <!-- bundle:start -->
 ## 独立安装包 0.1.2-r1（候选）

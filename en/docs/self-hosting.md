@@ -8,7 +8,7 @@ For the full stack on one host, use the standalone package below. If you already
 
 ### Create the package from public source
 
-On a packaging machine, check out the [first public commit setting BUNDLE to 0.1.2-r1](https://github.com/miaowenhai22/noderivo/commits/main/deploy/self-hosted/images.env). Preserve executable permissions and run these commands from its root using a POSIX shell and Python 3.10+. On macOS, use `shasum -a 256 -c SHA256SUMS` for the last step.
+On a packaging machine, check out the [pinned 0.1.2-r1 source](https://github.com/miaowenhai22/noderivo/tree/ac3d3ca74f09a597f069e1080c6d22aa799b50b7). Preserve executable permissions and run these commands from its root using a POSIX shell and Python 3.10+. On macOS, use `shasum -a 256 -c SHA256SUMS` for the last step.
 
 ```sh
 scripts/package-self-hosted.sh
@@ -17,6 +17,8 @@ sha256sum -c SHA256SUMS
 ```
 
 Transfer `noderivo-self-hosted-0.1.2-r1.tar.gz` and `SHA256SUMS` together to the installation host. It needs no source checkout, Git, Go or Node.js. The package pulls images online. See the [Server](https://github.com/noderivo/images/pkgs/container/server) and [Web](https://github.com/noderivo/images/pkgs/container/web) packages.
+
+Expected archive SHA-256 `349f56b1da66e3e8e2e00bd2269fe24c880ffaed5700c871c00942b98159607d`
 
 <!-- bundle:start -->
 ## Standalone package 0.1.2-r1 (candidate)
