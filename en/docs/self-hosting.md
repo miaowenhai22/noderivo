@@ -3,7 +3,7 @@
 English | [简体中文](../../docs/self-hosting.md)
 
 <!-- bundle:start -->
-## Standalone package 0.1.0-r1 (candidate)
+## Standalone package 0.1.1-r1 (candidate)
 
 Use a fresh Linux amd64 host with root access, rootful Docker Engine on the local socket and default bridge, Compose v2.24+, Python 3.10+, curl, ca-certificates, tar, sha256sum and an existing host Nginx. Allow anonymous pulls from GHCR and mirror.gcr.io. Only expose HTTPS 443. Reserve loopback ports 8088 and 8090. PostgreSQL has no published port.
 
@@ -13,8 +13,8 @@ Verify the checksums from a trusted source inside a root-controlled directory. E
 
 ~~~sh
 sha256sum -c SHA256SUMS
-tar xzf noderivo-self-hosted-0.1.0-r1.tar.gz
-cd noderivo-self-hosted-0.1.0-r1
+tar xzf noderivo-self-hosted-0.1.1-r1.tar.gz
+cd noderivo-self-hosted-0.1.1-r1
 cp .env.example settings
 vi settings
 ./install.sh
@@ -36,11 +36,11 @@ Freeze writes and configuration changes for ./backup.sh. Encrypt the resulting d
 
 The one-shot helper needs access to the Docker socket as a capability-limited root process. Check the conventional root:docker owner and 0660 mode. Custom socket ownership can cause docker_inspect_failed despite working discovery. Never grant world access. The proxy only fills missing or same-site Fetch Metadata for WebSocket requests whose HTTPS Origin exactly matches Host. Preserve the original Origin. Test both a valid upgrade and denial from another origin.
 
-<!-- bundle:end -->
-
 ## CLI sign-in
 
 Under Resources, copy the CLI sign-in command, for example `noderivo login https://console.example.org`. Use the console origin shown in your browser, including any non-default port. Gateway and resource domains are for connections only. Enter your console credentials in the terminal when prompted, then run the connection command for your resource.
+
+<!-- bundle:end -->
 
 ## Source deployment
 

@@ -1,4 +1,4 @@
-"""Single-host lifecycle for the immutable 0.1.0 images."""
+"""Single-host lifecycle for the immutable 0.1.1 images."""
 import argparse
 import base64
 import fcntl
@@ -226,13 +226,13 @@ def doctor(cfg):
     https(cfg["GATEWAY"], "/healthz", "-f")
     status = https("probe." + cfg["ZONE"], "/", "-o", "/dev/null", "-w", "%{http_code}")
     check(status in (b"400", b"403", b"404"), "Unexpected wildcard proxy response")
-    check(json.loads(https(cfg["CONSOLE"], "/api/v1/version", "-f"))["version"] == "0.1.0",
+    check(json.loads(https(cfg["CONSOLE"], "/api/v1/version", "-f"))["version"] == "0.1.1",
           "Unexpected Controller version")
     console = cfg["CONSOLE"]
     for path, keys in (("/downloads/agent-release.json", ["agent", "updater"]),
                        ("/cli-release.json", ["linux-amd64"])):
         manifest = json.loads(https(console, path, "-f"))
-        check(manifest["version"] == "0.1.0", "Unexpected release " + path)
+        check(manifest["version"] == "0.1.1", "Unexpected release " + path)
         for key in keys:
             item = manifest.get("artifacts", manifest)[key]
             check(item["url"].startswith("/downloads/noderivo-") and

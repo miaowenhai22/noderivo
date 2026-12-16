@@ -3,7 +3,7 @@
 [English](../en/docs/self-hosting.md) | 简体中文
 
 <!-- bundle:start -->
-## 独立安装包 0.1.0-r1（候选）
+## 独立安装包 0.1.1-r1（候选）
 
 使用全新 Linux amd64 主机、root、Docker Engine（本地 rootful socket、默认 bridge）、Compose v2.24+、Python 3.10+、curl、ca-certificates、tar、sha256sum 和已有的宿主 Nginx。需能匿名拉取 GHCR 和 mirror.gcr.io。四个服务运行在同一台主机。公网只放行 HTTPS 443，保留回环端口 8088、8090，数据库不发布端口。
 
@@ -12,8 +12,8 @@
 
 ~~~sh
 sha256sum -c SHA256SUMS
-tar xzf noderivo-self-hosted-0.1.0-r1.tar.gz
-cd noderivo-self-hosted-0.1.0-r1
+tar xzf noderivo-self-hosted-0.1.1-r1.tar.gz
+cd noderivo-self-hosted-0.1.1-r1
 cp .env.example settings
 vi settings
 ./install.sh
@@ -35,11 +35,11 @@ images.env 固定应用镜像和包版本。首次拉取的 PostgreSQL 17 摘要
 
 按需辅助进程以受限 root 访问 Docker socket。核对常规属主 root:docker 和权限 0660。自定义属主可能导致发现正常而连接报 docker_inspect_failed。不要开放全局读写。代理仅在 WebSocket 的 HTTPS Origin 与 Host 一致时，将缺失或 same-site 的 Fetch Metadata 补为 same-origin。保留原始 Origin，同时验证正常握手和异源拒绝。
 
-<!-- bundle:end -->
-
 ## CLI 登录
 
 在「资源」页复制 CLI 登录命令，例如 `noderivo login https://console.example.org`。使用浏览器访问控制台的完整地址，保留非默认端口。网关和资源域名仅用于连接。先在本机终端按提示输入控制台账号和密码，再运行目标资源的连接命令。
+
+<!-- bundle:end -->
 
 ## 源码部署
 
