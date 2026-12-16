@@ -89,6 +89,7 @@ export default defineConfig({
   },
   sitemap: { hostname: 'https://docs.noderivo.com' },
   themeConfig: {
+    home: locales.en.themeConfig.home,
     siteTitle: 'NodeRivo', logo: '/logo.svg',
     search: {
       provider: 'local',

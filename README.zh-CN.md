@@ -4,7 +4,7 @@
 
 **访问服务器上的内部服务，无需把业务端口开放到公网。** 使用官方托管版时，在 Linux 服务器上安装 Agent，它会主动连出并发现服务。团队成员可以按名称查找订单库或管理后台，无需为每个服务单独添加防火墙入站规则或配置路由器端口转发。
 
-**[在线试用](https://console.noderivo.com/#/account/signup)** · [本地自建](docs/quickstart.md) · [已有账号登录](https://console.noderivo.com/)
+**[在线试用](https://console.noderivo.com/#/account/signup)** · [单机自建](docs/self-hosting.md) · [本地试用](docs/quickstart.md) · [已有账号登录](https://console.noderivo.com/)
 
 ![控制台示例：app-01 的资源清单列出了可打开的网页后台、SSH 入口和监听 5432 的订单数据库。](media/resource-list-zh.png)
 
@@ -12,7 +12,7 @@
 
 ## 第一次试用：找到一个真实服务
 
-用可收信的邮箱注册，打开验证邮件，设置用户名和密码。官方平台已经运行控制台和默认网关，登录后会看到自己的空工作空间。
+若登录页开放注册，用可收信的邮箱注册，打开验证邮件，设置用户名和密码。官方平台已经运行控制台和默认网关，登录后会看到自己的空工作空间。
 
 - **团队已经在用？** 把用户名发给空间负责人。对方添加你后，刷新控制台、切换到团队空间，打开「资源」，搜索你熟悉的服务名或端口。
 - **用自己的机器试？** 准备一台有 sudo 或 root 权限的 Linux amd64 机器。在「基础设施」点「接入服务器」，按页面指引在该机器上安装 Agent。等机器显示在线并完成首次采集，再打开「资源」。例如，机器上运行着监听 5432 的 PostgreSQL 时，可以搜索 `5432`，打开对应资源查看运行位置和连接方式。
@@ -21,7 +21,8 @@
 
 ## 自己部署
 
-想在本机启动控制台，可按[本地快速开始](docs/quickstart.md)用 Docker Compose 和全新数据库卷运行。需要从其他机器访问服务时，再按[自建部署指南](docs/self-hosting.md)配置 HTTPS 和网关。
+- **部署完整服务**。按[自建部署指南](docs/self-hosting.md)生成或取得 0.1.1-r1 候选包。在一台 Linux amd64 主机上用固定镜像部署 PostgreSQL、Controller、Web 和 Gateway，准备 DNS、HTTPS 和宿主 Nginx。可使用自己的账号和域名。
+- **先体验控制台**。按[本地快速开始](docs/quickstart.md)从源码启动控制台，使用全新数据库卷。示例网关地址仅供启动，连接真实资源需要可达的 Gateway。
 
 ## 组件如何协作
 

@@ -2,7 +2,7 @@
 
 English | [简体中文](../../docs/quickstart.md)
 
-Install Docker Compose v2, Go 1.25, Python 3, Make, Bash and OpenSSL. Run the following from the source root against a fresh database volume. The local console lets you try sign-in, workspace navigation and the resource catalog. To connect real machines, also [deploy a Gateway](self-hosting.md).
+Install Docker Compose v2.24+, Go 1.25, Python 3, Make, Bash and OpenSSL. Use a fresh source directory and a new database volume. Preserve any existing .env file. The local console lets you try sign-in, workspace navigation and the resource catalog. To connect real machines, also [deploy a Gateway](self-hosting.md).
 
 ## 1. Set the initial credentials
 
@@ -50,9 +50,14 @@ Keep this file and key when restarting the deployment. The sample uses reserved 
 
 ## 3. Start and sign in
 
+Keep the original secrets and route file on subsequent starts. This example exposes HTTP on loopback and provides an HTTPS origin for Controller validation. Use real DNS and trusted certificates for remote access. The build commands read VERSION explicitly to override older build defaults in the Compose template.
+
 ```sh
 make compose-config
-docker compose --env-file .env -f deploy/compose.yaml up -d --build
+version=$(cat VERSION)
+docker compose --env-file .env -f deploy/compose.yaml build \
+  --build-arg RELEASE_VERSION="$version" --build-arg AGENT_RELEASE_VERSION="$version" server web
+docker compose --env-file .env -f deploy/compose.yaml up -d --no-build --wait
 docker compose --env-file .env -f deploy/compose.yaml ps
 curl -fsS http://localhost:8088/healthz
 ```

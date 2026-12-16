@@ -58,24 +58,29 @@ func (a *API) dialResourceHTTP(ctx context.Context, user domain.User, resourceID
 	result, err := a.tunnels.DialClient(ctx, in)
 	if err != nil {
 		if result.TunnelSessionID == "" {
-			reason := "dial_failed"
-			switch {
-			case errors.Is(err, serverTunnel.ErrOfficialQuota):
-				reason = "official_workspace_quota"
-			case errors.Is(err, serverTunnel.ErrAgentOffline):
-				reason = "agent_offline"
-			case errors.Is(err, serverTunnel.ErrWebLimit):
-				reason = "web_limit"
-			case errors.Is(err, serverTunnel.ErrWebRateLimit):
-				reason = "web_rate_limit"
-			case errors.Is(err, serverTunnel.ErrUserRevoked):
-				reason = "user_revoked"
-			}
-			a.finalizeWebDialFailure(webStore, auditID, reason)
+			a.finalizeWebDialFailure(webStore, auditID, webDialFailureReason(err))
 		}
 		return nil, err
 	}
 	return result.Conn, nil
+}
+
+// Keep the same audit reason for direct and gateway-mediated web access.
+func webDialFailureReason(err error) string {
+	switch {
+	case errors.Is(err, serverTunnel.ErrOfficialQuota):
+		return "official_workspace_quota"
+	case errors.Is(err, serverTunnel.ErrAgentOffline):
+		return "agent_offline"
+	case errors.Is(err, serverTunnel.ErrWebLimit):
+		return "web_limit"
+	case errors.Is(err, serverTunnel.ErrWebRateLimit):
+		return "web_rate_limit"
+	case errors.Is(err, serverTunnel.ErrUserRevoked):
+		return "user_revoked"
+	default:
+		return "dial_failed"
+	}
 }
 
 func (a *API) finalizeWebDialFailure(webStore store.WebAccessStore, auditID, reason string) {

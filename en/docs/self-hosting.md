@@ -2,6 +2,22 @@
 
 English | [简体中文](../../docs/self-hosting.md)
 
+## Choose a deployment
+
+For the full stack on one host, use the standalone package below. If you already have a trusted archive and checksum file, go straight to installation. For a console demo, see the [local quickstart](quickstart.md). For separate Controller and Gateway hosts, see “Source deployment” below.
+
+### Create the package from public source
+
+On a packaging machine, check out the [pinned public source](https://github.com/miaowenhai22/noderivo/tree/d9aa58814e7691f132978b9cda93dd22d4829caa). Preserve executable permissions and run these commands from its root using a POSIX shell and Python 3.10+. On macOS, use `shasum -a 256 -c SHA256SUMS` for the last step.
+
+```sh
+scripts/package-self-hosted.sh
+cd dist/self-hosted
+sha256sum -c SHA256SUMS
+```
+
+Transfer `noderivo-self-hosted-0.1.1-r1.tar.gz` and `SHA256SUMS` together to the installation host. It needs no source checkout, Git, Go or Node.js. The package pulls images online. See the [Server](https://github.com/noderivo/images/pkgs/container/server) and [Web](https://github.com/noderivo/images/pkgs/container/web) packages.
+
 <!-- bundle:start -->
 ## Standalone package 0.1.1-r1 (candidate)
 
@@ -52,7 +68,9 @@ Start with the [local console](quickstart.md). Compose runs PostgreSQL, the Cont
 
 Prepare a console hostname such as console.example.org, a Gateway hostname such as gw.example.net, a separate wildcard resource domain such as *.r.example.net, and matching DNS and TLS. Set NODERIVO_CONSOLE_HOST and NODERIVO_CONSOLE_ORIGIN to the real console hostname and HTTPS origin, and set NODERIVO_COOKIE_SECURE=true. Update the default route's origin and access_zone to match the Gateway.
 
-On the Gateway machine, create a private gateway.env. Give each Gateway its own key and put the same key in its Controller route entry.
+Set NODERIVO_ACCESS_ZONE on the Controller to the default route’s access_zone. Reapply the quickstart build and startup commands on the Controller host. If only the mounted route file changed, run `docker compose --env-file .env -f deploy/compose.yaml restart server` to reload it. Active sessions will disconnect.
+
+On the Gateway machine, use the same source revision and create a private gateway.env in its root. Give each Gateway its own key and put the same key in its Controller route entry.
 
 ```dotenv
 NODERIVO_CONTROLLER_ORIGIN=https://console.example.org
@@ -62,7 +80,10 @@ NODERIVO_GATEWAY_KEY=<the random key registered for this Gateway>
 ```
 
 ```sh
-docker compose --env-file gateway.env -f deploy/gateway.compose.yaml up -d --build
+version=$(cat VERSION)
+docker compose --env-file gateway.env -f deploy/gateway.compose.yaml build \
+  --build-arg RELEASE_VERSION="$version" gateway
+docker compose --env-file gateway.env -f deploy/gateway.compose.yaml up -d --no-build
 ```
 
 Forward the console hostname to port 8088 on the Controller machine's loopback interface. Forward the Gateway and wildcard resource hostnames to loopback port 8090 on the Gateway machine. Preserve the Host header, support WebSocket upgrade and streaming, and allow long-lived connections. The Gateway does not require database access.

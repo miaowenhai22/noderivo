@@ -62,6 +62,14 @@ func (e *browserEdge) post(ctx context.Context, action string, in edgeRequest) (
 		return out, 503
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests && action == "dial" {
+		// Legacy controllers return plain text only for official workspace quota.
+		var failure edgeReply
+		if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&failure) == nil {
+			out.DialError = failure.DialError
+		}
+		return out, resp.StatusCode
+	}
 	if resp.StatusCode != 200 {
 		return out, resp.StatusCode
 	}
@@ -85,6 +93,12 @@ func (e *browserEdge) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 	}
 	res, status := e.post(ctx, "dial", grant)
 	if status == 429 {
+		switch res.DialError {
+		case "web_limit":
+			return nil, tunnel.ErrWebLimit
+		case "web_rate_limit":
+			return nil, tunnel.ErrWebRateLimit
+		}
 		return nil, tunnel.ErrOfficialQuota
 	}
 	if status != 200 {

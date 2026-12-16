@@ -26,14 +26,15 @@ type edgeRequest struct {
 }
 
 type edgeReply struct {
-	Session string
-	Request string
-	Target  string
-	Cookie  string
-	Path    string
-	Ticket  string
-	Expires time.Time
-	Status  int
+	DialError string `json:",omitempty"`
+	Session   string
+	Request   string
+	Target    string
+	Cookie    string
+	Path      string
+	Ticket    string
+	Expires   time.Time
+	Status    int
 }
 
 func (a *API) gatewayKeyOK(key string) bool {
@@ -186,15 +187,15 @@ func (a *API) gatewayWebDial(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if res.SessionID == "" {
 			if st, e := a.webAccessStore(); e == nil {
-				reason := "dial_failed"
-				if errors.Is(err, tunnel.ErrOfficialQuota) {
-					reason = "official_workspace_quota"
-				}
-				a.finalizeWebDialFailure(st, target.AuditID, reason)
+				a.finalizeWebDialFailure(st, target.AuditID, webDialFailureReason(err))
 			}
 		}
 		if errors.Is(err, tunnel.ErrOfficialQuota) {
 			http.Error(w, "official workspace quota reached", 429)
+			return
+		}
+		if errors.Is(err, tunnel.ErrWebLimit) || errors.Is(err, tunnel.ErrWebRateLimit) {
+			writeJSON(w, http.StatusTooManyRequests, edgeReply{DialError: webDialFailureReason(err)})
 			return
 		}
 		http.Error(w, "transport unavailable", 503)

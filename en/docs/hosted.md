@@ -2,7 +2,7 @@
 
 English | [简体中文](../../docs/hosted.md)
 
-NodeRivo operates the Controller and default Gateway. You need an email inbox to register. [Create an account](https://console.noderivo.com/#/account/signup) · [Sign in](https://console.noderivo.com/)
+NodeRivo operates the Controller and default Gateway. When the sign-in page offers **Create account**, register with an email address. If registration is closed, contact the platform administrator for an account. [Create an account](https://console.noderivo.com/#/account/signup) · [Sign in](https://console.noderivo.com/)
 
 ## Create an account
 

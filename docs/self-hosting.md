@@ -2,6 +2,22 @@
 
 [English](../en/docs/self-hosting.md) | 简体中文
 
+## 选择部署方式
+
+完整单机部署使用下方独立包。已有可信归档与校验文件时直接安装。若只想试用控制台，见[本地快速开始](quickstart.md)。需要分别部署控制机和网关机时，跳到后面的「源码部署」。
+
+### 从公开仓生成安装包
+
+在打包机检出[固定版本的公开源码](https://github.com/miaowenhai22/noderivo/tree/d9aa58814e7691f132978b9cda93dd22d4829caa)，保留脚本执行权限，在源码根目录用 POSIX shell 和 Python 3.10+ 执行。校验命令适用于 Linux，macOS 可用 `shasum -a 256 -c SHA256SUMS`。
+
+```sh
+scripts/package-self-hosted.sh
+cd dist/self-hosted
+sha256sum -c SHA256SUMS
+```
+
+将 `noderivo-self-hosted-0.1.1-r1.tar.gz` 和 `SHA256SUMS` 一起交给安装主机。目标机无需源码、Git、Go 或 Node.js。此包会联网拉取镜像，应用镜像见 [Server](https://github.com/noderivo/images/pkgs/container/server) 和 [Web](https://github.com/noderivo/images/pkgs/container/web)。
+
 <!-- bundle:start -->
 ## 独立安装包 0.1.1-r1（候选）
 
@@ -51,7 +67,9 @@ images.env 固定应用镜像和包版本。首次拉取的 PostgreSQL 17 摘要
 
 准备 Console 域名（例如 `console.example.org`）、网关域名（`gw.example.net`）和独立资源通配域名（`*.r.example.net`）。分别配置 DNS 和 TLS。Controller 环境中的 `NODERIVO_CONSOLE_HOST` 与 `NODERIVO_CONSOLE_ORIGIN` 指向实际 Console，启用 `NODERIVO_COOKIE_SECURE=true`。将[快速开始](quickstart.md)生成的 default 条目改为实际网关 Origin 与资源域。
 
-在网关机创建仅运维人员可读的 `gateway.env`，填写以下字段。
+将 Controller 的 `NODERIVO_ACCESS_ZONE` 与默认路由的 `access_zone` 设为同一个资源域。保存配置后，在控制机按快速开始的构建和启动命令重新创建服务。仅修改挂载的路由文件时，运行 `docker compose --env-file .env -f deploy/compose.yaml restart server` 重新加载，活动会话会断开。
+
+在网关机使用同一版源码，在源码根目录创建仅运维人员可读的 `gateway.env`。网关密钥必须与 Controller 对应路由一致。
 
 ```dotenv
 NODERIVO_CONTROLLER_ORIGIN=https://console.example.org
@@ -61,7 +79,10 @@ NODERIVO_GATEWAY_KEY=<填入该网关在 Controller 登记的随机密钥>
 ```
 
 ```sh
-docker compose --env-file gateway.env -f deploy/gateway.compose.yaml up -d --build
+version=$(cat VERSION)
+docker compose --env-file gateway.env -f deploy/gateway.compose.yaml build \
+  --build-arg RELEASE_VERSION="$version" gateway
+docker compose --env-file gateway.env -f deploy/gateway.compose.yaml up -d --no-build
 ```
 
 外层 HTTPS 代理保留原始 Host 和 WebSocket Upgrade。将 Console 转发至控制机回环端口 8088，将网关与资源通配域名转发至网关机回环端口 8090。支持流式传输及长连接。网关只需要自己的配置和密钥。

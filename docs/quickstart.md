@@ -2,7 +2,7 @@
 
 [English](../en/docs/quickstart.md) | 简体中文
 
-准备 Docker Compose v2、Go 1.25、Python 3、Make、Bash 和 OpenSSL。在源码根目录操作，使用全新的数据库卷。这个示例可以体验登录、工作空间和资源目录。连接真实机器还需要部署数据网关，见[自建部署](self-hosting.md)。
+准备 Docker Compose v2.24+、Go 1.25、Python 3、Make、Bash 和 OpenSSL。在全新源码目录和空数据库卷中操作。已有 `.env` 时先核对部署，避免覆盖。这个示例可以体验登录、工作空间和资源目录。连接真实机器还需要部署数据网关，见[自建部署](self-hosting.md)。
 
 ## 1. 配置首次登录
 
@@ -50,13 +50,18 @@ PY
 
 ## 3. 启动并登录
 
+仅在初次配置时生成密码和路由，已有部署保留原文件。示例将浏览器入口绑定到回环 HTTP，配置中的 HTTPS Origin 用于 Controller 的地址校验。要连接实际资源，请切换到真实域名和可信证书。下面显式读取源码版本，避免沿用 Compose 模板中的旧构建版本。
+
 ```sh
 make compose-config
-docker compose --env-file .env -f deploy/compose.yaml up -d --build
+version=$(cat VERSION)
+docker compose --env-file .env -f deploy/compose.yaml build \
+  --build-arg RELEASE_VERSION="$version" --build-arg AGENT_RELEASE_VERSION="$version" server web
+docker compose --env-file .env -f deploy/compose.yaml up -d --no-build --wait
 docker compose --env-file .env -f deploy/compose.yaml ps
 curl -fsS http://localhost:8088/healthz
 ```
 
-健康检查返回 `{"status":"ok"}` 后，打开 本地控制台 `http://localhost:8088`，用 `admin` 和第一步设置的密码登录。首次安装的资源目录为空。接入 Agent 后可以在「基础设施」看到机器，在「资源」看到可访问入口。管理员可在「平台管理」配置邮件，在「账户与安全」绑定恢复邮箱。
+健康检查返回 `{"status":"ok"}` 后，打开本地控制台 `http://localhost:8088`，用 `admin` 和第一步设置的密码登录。首次安装的资源目录为空。接入 Agent 后可以在「基础设施」看到机器，在「资源」看到可访问入口。管理员可在「平台管理」配置邮件，在「账户与安全」绑定恢复邮箱。
 
 要暂停服务并保留数据，执行 `docker compose --env-file .env -f deploy/compose.yaml stop`。如果控制台无法打开，先用相同 Compose 参数运行 `logs server`，检查数据库连接、管理员密码摘要和网关文件的读取权限。

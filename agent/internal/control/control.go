@@ -154,9 +154,9 @@ func (r Runner) connect(parent context.Context) error {
 			go func() {
 				defer tunnels.Done()
 				if err := r.openTunnel(ctx, message); err != nil && ctx.Err() == nil {
-					code := classifyDialError(err)
+					code := classifyTunnelError(err)
 					_ = writer.write(ctx, protocol.ControlMessage{Type: protocol.ControlTunnelFailed, ProtocolVersion: protocol.Version, SessionID: message.SessionID, ErrorCode: code})
-					r.Logger.Warn("open tunnel failed", "session_id", message.SessionID, "error_code", code, "error", err)
+					r.Logger.Warn("tunnel failed", "session_id", message.SessionID, "error_code", code, "error", err)
 				}
 			}()
 		case protocol.ControlCloseTunnel:
@@ -329,6 +329,9 @@ func (r Runner) openTunnel(ctx context.Context, message protocol.ControlMessage)
 	return copyBoth(target, relay)
 }
 
+// At this point both the target and the relay are already connected.
+var errTransfer = errors.New("tunnel transfer failed")
+
 func copyBoth(left, right net.Conn) error {
 	results := make(chan error, 2)
 	go func() { _, err := io.Copy(left, right); results <- err }()
@@ -338,7 +341,7 @@ func copyBoth(left, right net.Conn) error {
 	_ = right.Close()
 	<-results
 	if first != nil && !errors.Is(first, net.ErrClosed) && !errors.Is(first, context.Canceled) {
-		return first
+		return fmt.Errorf("%w: %w", errTransfer, first)
 	}
 	return nil
 }
@@ -365,7 +368,10 @@ func websocketURL(baseURL, path string) (string, error) {
 	return resolved.String(), nil
 }
 
-func classifyDialError(err error) string {
+func classifyTunnelError(err error) string {
+	if errors.Is(err, errTransfer) {
+		return "tunnel_failed"
+	}
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return "dial_timeout"

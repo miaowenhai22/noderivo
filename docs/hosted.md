@@ -2,7 +2,7 @@
 
 [English](../en/docs/hosted.md) | 简体中文
 
-使用官方平台时，Controller 和默认 Gateway 由 NodeRivo 运营。准备一个能收信的邮箱即可创建账号。[创建账号](https://console.noderivo.com/#/account/signup) · [已有账号登录](https://console.noderivo.com/)
+使用官方平台时，Controller 和默认 Gateway 由 NodeRivo 运营。若登录页显示「创建账号」，可用邮箱注册。若未开放注册，请联系平台管理员获取账号。[创建账号](https://console.noderivo.com/#/account/signup) · [已有账号登录](https://console.noderivo.com/)
 
 ## 创建账号并进入工作空间
 
