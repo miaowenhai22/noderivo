@@ -8,7 +8,7 @@ For the full stack on one host, use the standalone package below. If you already
 
 ### Create the package from public source
 
-On a packaging machine, check out the [pinned public source](https://github.com/miaowenhai22/noderivo/tree/d9aa58814e7691f132978b9cda93dd22d4829caa). Preserve executable permissions and run these commands from its root using a POSIX shell and Python 3.10+. On macOS, use `shasum -a 256 -c SHA256SUMS` for the last step.
+On a packaging machine, check out the [first public commit setting BUNDLE to 0.1.2-r1](https://github.com/miaowenhai22/noderivo/commits/main/deploy/self-hosted/images.env). Preserve executable permissions and run these commands from its root using a POSIX shell and Python 3.10+. On macOS, use `shasum -a 256 -c SHA256SUMS` for the last step.
 
 ```sh
 scripts/package-self-hosted.sh
@@ -16,10 +16,10 @@ cd dist/self-hosted
 sha256sum -c SHA256SUMS
 ```
 
-Transfer `noderivo-self-hosted-0.1.1-r1.tar.gz` and `SHA256SUMS` together to the installation host. It needs no source checkout, Git, Go or Node.js. The package pulls images online. See the [Server](https://github.com/noderivo/images/pkgs/container/server) and [Web](https://github.com/noderivo/images/pkgs/container/web) packages.
+Transfer `noderivo-self-hosted-0.1.2-r1.tar.gz` and `SHA256SUMS` together to the installation host. It needs no source checkout, Git, Go or Node.js. The package pulls images online. See the [Server](https://github.com/noderivo/images/pkgs/container/server) and [Web](https://github.com/noderivo/images/pkgs/container/web) packages.
 
 <!-- bundle:start -->
-## Standalone package 0.1.1-r1 (candidate)
+## Standalone package 0.1.2-r1 (candidate)
 
 Use a fresh Linux amd64 host with root access, rootful Docker Engine on the local socket and default bridge, Compose v2.24+, Python 3.10+, curl, ca-certificates, tar, sha256sum and an existing host Nginx. Allow anonymous pulls from GHCR and mirror.gcr.io. Only expose HTTPS 443. Reserve loopback ports 8088 and 8090. PostgreSQL has no published port.
 
@@ -29,8 +29,8 @@ Verify the checksums from a trusted source inside a root-controlled directory. E
 
 ~~~sh
 sha256sum -c SHA256SUMS
-tar xzf noderivo-self-hosted-0.1.1-r1.tar.gz
-cd noderivo-self-hosted-0.1.1-r1
+tar xzf noderivo-self-hosted-0.1.2-r1.tar.gz
+cd noderivo-self-hosted-0.1.2-r1
 cp .env.example settings
 vi settings
 ./install.sh

@@ -8,7 +8,7 @@
 
 ### 从公开仓生成安装包
 
-在打包机检出[固定版本的公开源码](https://github.com/miaowenhai22/noderivo/tree/d9aa58814e7691f132978b9cda93dd22d4829caa)，保留脚本执行权限，在源码根目录用 POSIX shell 和 Python 3.10+ 执行。校验命令适用于 Linux，macOS 可用 `shasum -a 256 -c SHA256SUMS`。
+在打包机检出[公开源码中首次将 BUNDLE 更新为 0.1.2-r1 的提交](https://github.com/miaowenhai22/noderivo/commits/main/deploy/self-hosted/images.env)，保留脚本执行权限，在源码根目录用 POSIX shell 和 Python 3.10+ 执行。校验命令适用于 Linux，macOS 可用 `shasum -a 256 -c SHA256SUMS`。
 
 ```sh
 scripts/package-self-hosted.sh
@@ -16,10 +16,10 @@ cd dist/self-hosted
 sha256sum -c SHA256SUMS
 ```
 
-将 `noderivo-self-hosted-0.1.1-r1.tar.gz` 和 `SHA256SUMS` 一起交给安装主机。目标机无需源码、Git、Go 或 Node.js。此包会联网拉取镜像，应用镜像见 [Server](https://github.com/noderivo/images/pkgs/container/server) 和 [Web](https://github.com/noderivo/images/pkgs/container/web)。
+将 `noderivo-self-hosted-0.1.2-r1.tar.gz` 和 `SHA256SUMS` 一起交给安装主机。目标机无需源码、Git、Go 或 Node.js。此包会联网拉取镜像，应用镜像见 [Server](https://github.com/noderivo/images/pkgs/container/server) 和 [Web](https://github.com/noderivo/images/pkgs/container/web)。
 
 <!-- bundle:start -->
-## 独立安装包 0.1.1-r1（候选）
+## 独立安装包 0.1.2-r1（候选）
 
 使用全新 Linux amd64 主机、root、Docker Engine（本地 rootful socket、默认 bridge）、Compose v2.24+、Python 3.10+、curl、ca-certificates、tar、sha256sum 和已有的宿主 Nginx。需能匿名拉取 GHCR 和 mirror.gcr.io。四个服务运行在同一台主机。公网只放行 HTTPS 443，保留回环端口 8088、8090，数据库不发布端口。
 
@@ -28,8 +28,8 @@ sha256sum -c SHA256SUMS
 
 ~~~sh
 sha256sum -c SHA256SUMS
-tar xzf noderivo-self-hosted-0.1.1-r1.tar.gz
-cd noderivo-self-hosted-0.1.1-r1
+tar xzf noderivo-self-hosted-0.1.2-r1.tar.gz
+cd noderivo-self-hosted-0.1.2-r1
 cp .env.example settings
 vi settings
 ./install.sh

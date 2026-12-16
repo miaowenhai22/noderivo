@@ -21,7 +21,7 @@ If registration is open, register with an email address, open the verification m
 
 ## Run it yourself
 
-- **Deploy the full stack.** Follow the [self-hosting guide](en/docs/self-hosting.md) to obtain or package the 0.1.1-r1 candidate. Run PostgreSQL, Controller, Web and Gateway from pinned images on one Linux amd64 host with DNS, HTTPS and host Nginx. Use your own accounts and domains.
+- **Deploy the full stack.** Follow the [self-hosting guide](en/docs/self-hosting.md) to obtain or package the 0.1.2-r1 candidate. Run PostgreSQL, Controller, Web and Gateway from pinned images on one Linux amd64 host with DNS, HTTPS and host Nginx. Use your own accounts and domains.
 - **Explore the console locally.** Follow the [local quickstart](en/docs/quickstart.md) to build from source with a fresh database volume. The example route is a placeholder. Real connections require a reachable Gateway.
 
 [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)

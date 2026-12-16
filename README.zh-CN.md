@@ -21,7 +21,7 @@
 
 ## 自己部署
 
-- **部署完整服务**。按[自建部署指南](docs/self-hosting.md)生成或取得 0.1.1-r1 候选包。在一台 Linux amd64 主机上用固定镜像部署 PostgreSQL、Controller、Web 和 Gateway，准备 DNS、HTTPS 和宿主 Nginx。可使用自己的账号和域名。
+- **部署完整服务**。按[自建部署指南](docs/self-hosting.md)生成或取得 0.1.2-r1 候选包。在一台 Linux amd64 主机上用固定镜像部署 PostgreSQL、Controller、Web 和 Gateway，准备 DNS、HTTPS 和宿主 Nginx。可使用自己的账号和域名。
 - **先体验控制台**。按[本地快速开始](docs/quickstart.md)从源码启动控制台，使用全新数据库卷。示例网关地址仅供启动，连接真实资源需要可达的 Gateway。
 
 ## 组件如何协作
