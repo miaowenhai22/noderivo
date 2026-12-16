@@ -330,8 +330,6 @@ const selectedContainer = ref<ContainerRecord | null>(null)
 const connectPlan = ref<ConnectPlan | null>(null)
 const connectChoice = ref<{ business: BusinessRecord | null; component: ComponentRecord; capability: ComponentCapabilityRecord; placements: ComponentRecord['placements'] } | null>(null)
 const resourceDetailNodeID = ref('')
-const connectCopyError = ref('')
-const connectCopied = ref(false)
 const inventoryCopied = ref('')
 const detailLoading = ref(false)
 const reportRefreshing = ref(false)
@@ -674,7 +672,7 @@ async function openCapability(business: BusinessRecord | null, component: Compon
   const placements = component.placements.filter((placement) => (placement.status === 'RUNNING' || placement.status === 'UNKNOWN') && (!nodeID || placement.node_id === nodeID) && (!placementID || placement.id === placementID))
   if (placements.length > 1) { connectChoice.value = { business, component, capability, placements }; return }
   if (placements.length === 0) { resourceActionError.value = nodeID ? t('当前服务器没有可连接的运行位置。') : t('当前资源没有可连接的运行位置。'); return }
-  try { const plan = await api.connectResource(component.id, capability.type, business?.slug || '', placements[0].id, placements[0].node_id); if (currentView.value === sourceView) { connectChoice.value = null; connectPlan.value = plan; connectCopied.value = false; connectCopyError.value = '' } }
+  try { const plan = await api.connectResource(component.id, capability.type, business?.slug || '', placements[0].id, placements[0].node_id); if (currentView.value === sourceView) { connectChoice.value = null; connectPlan.value = plan } }
   catch (e) { if (currentView.value === sourceView) { resourceActionView.value = sourceView; resourceActionError.value = message(e) } }
 }
 
@@ -1419,12 +1417,6 @@ const connectCommand = computed(() => {
   if (!connectPlan.value) return ''
   return `noderivo connect ${connectPlan.value.component.id}:${connectPlan.value.capability.type} --node ${connectPlan.value.placement.node_id} --placement ${connectPlan.value.placement.id}`
 })
-async function copyConnectCommand(command: string) {
-  connectCopied.value = false
-  connectCopyError.value = ''
-  try { await navigator.clipboard.writeText(command); connectCopied.value = true }
-  catch { connectCopyError.value = t('复制失败，请手动选择命令。') }
-}
 async function copyInventory(key: string, value: string | null | undefined) {
   if (!value) return
   try { await navigator.clipboard.writeText(value); inventoryCopied.value = key; window.setTimeout(() => { if (inventoryCopied.value === key) inventoryCopied.value = '' }, 1500) }
@@ -1812,7 +1804,7 @@ onUnmounted(() => { window.removeEventListener('noderivo:unauthorized', onUnauth
           <button class="link" @click="openResourceDirectory(directory === 'visible' ? 'hidden' : 'visible')">{{ directory === 'visible' ? t('已隐藏（{0}）', directories.hidden.length) : t('返回可见资源') }}</button>
           <button class="secondary" :disabled="servicesLoading" @click="loadBusinessCatalog">{{ servicesLoading ? t('刷新中…') : t('刷新') }}</button>
         </div></section>
-        <CLISetupGuide :summary="t('安装 CLI')" />
+        <CLISetupGuide />
         <div class="resource-toolbar">
           <input v-model="resourceQuery" type="search" :aria-label="t('搜索资源')" :placeholder="t('搜索资源名、设备、容器、地址或端口')" />
           <button class="resource-tool-button" :class="{ active: resourceFavoriteOnly }" :aria-pressed="resourceFavoriteOnly" @click="resourceFavoriteOnly = !resourceFavoriteOnly">{{ t('空间常用') }}</button>
@@ -2250,15 +2242,7 @@ onUnmounted(() => { window.removeEventListener('noderivo:unauthorized', onUnauth
       <button class="close" :aria-label="t('关闭')" @click="connectPlan = null">×</button>
       <p class="eyebrow">{{ t('安全连接') }}</p><h2 id="connect-title">{{ t('连接') }} {{ resourceDisplayName(connectPlan.component) }}</h2>
       <p><strong>{{ resourceActionLabel(connectPlan.capability.type) }}</strong> {{ t('· 运行于') }} {{ connectPlan.placement.node_name }}</p>
-      <div class="form-actions">
-        <button type="button" @click="copyConnectCommand(connectCommand)">{{ connectCopied ? t('连接命令已复制') : t('复制连接命令') }}</button>
-      </div>
-      <p v-if="connectCopyError" class="error" role="alert">{{ displayMessage(connectCopyError) }}</p>
-      <CLISetupGuide :summary="t('首次使用 CLI？安装与登录')" />
-      <div class="command-block primary-command">
-        <div><strong>{{ t('建立连接') }}</strong></div>
-        <code>{{ connectCommand }}</code>
-      </div>
+      <CLISetupGuide :connect-command="connectCommand" />
       <p class="muted">{{ t('在终端运行命令，看到连接就绪后保持窗口打开。') }}</p>
       <p><strong>{{ t('使用本地客户端') }}</strong></p>
       <p v-if="connectPlan.capability.type === 'postgres'">{{ t('打开 PostgreSQL 客户端，填写数据库名和数据库账号。') }}</p>

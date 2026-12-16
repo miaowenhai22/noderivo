@@ -2,6 +2,47 @@
 
 [English](../en/docs/self-hosting.md) | 简体中文
 
+<!-- bundle:start -->
+## 独立安装包 0.1.0-r1（候选）
+
+使用全新 Linux amd64 主机、root、Docker Engine（本地 rootful socket、默认 bridge）、Compose v2.24+、Python 3.10+、curl、ca-certificates、tar、sha256sum 和已有的宿主 Nginx。需能匿名拉取 GHCR 和 mirror.gcr.io。四个服务运行在同一台主机。公网只放行 HTTPS 443，保留回环端口 8088、8090，数据库不发布端口。
+
+1. 将 console.example.org、gw.example.org 和 *.r.example.org 换成自己的 DNS，全部指向代理。Console 和 Gateway 必须在资源区外。提供覆盖三个名称的证书链和私钥，通配证书可用 DNS 验证签发。按 proxy.conf 替换域名（含转义正则）和证书路径，在 Nginx http 块中加载，用 nginx -t 检查再重载。代理也须监听 Docker 默认桥地址，允许项目网络访问 443。容器把两个主机名解析到 host-gateway，使用相同 HTTPS 名称验证证书。不要将它们指向容器回环。私有 CA 用 --ca 指定包含系统根和客户根的 PEM，并向客户端单独提供信任配置。
+2. 在仅 root 可写目录核对可信渠道取得的校验值。执行以下命令，编辑 settings 的三个小写域名，密码提示输入 12–72 字节。自动安装可加 --config settings --password-file /root/admin.pass，文件为 root 持有的 0600 单行，使用后安全移走。
+
+~~~sh
+sha256sum -c SHA256SUMS
+tar xzf noderivo-self-hosted-0.1.0-r1.tar.gz
+cd noderivo-self-hosted-0.1.0-r1
+cp .env.example settings
+vi settings
+./install.sh
+./doctor.sh
+~~~
+
+用 admin 登录自己的 Console，创建节点，在另一台 Linux amd64 systemd 主机按控制台同源安装命令操作，单独输入 Token。Agent 需要出站 HTTPS/WSS，Docker 发现需要高权限 Docker 访问。确认在线和端口身份后，由空间负责人启用 HTTP Profile，打开资源，核对资源域及应用自身登录。诊断只验证控制端点、TLS 和下载，业务链路需单独验证。
+
+### 配置和维护
+
+images.env 固定应用镜像和包版本。首次拉取的 PostgreSQL 17 摘要、项目名、域名、独立数据库密码、管理员 bcrypt、网关密钥和邮件密钥保存在 .env。state 下的证书与 gateways.json 只读挂载给 UID 65532。default 在启动时加载，禁止自动注册。保留目录权限，不要打印 Compose 展开配置。重复安装沿用原配置。仅使用干净 shell，日常执行 docker compose stop 和 docker compose up -d --wait。启动失败先检查 docker compose ps、端口冲突和卷标签，核对证书、桥接防火墙和路由键，再执行安装及诊断。未知卷或旧迁移禁止接管。不要删除卷重试。
+
+默认 Secure Cookie，关闭公开注册，不需要 SMTP。平台管理中配置 STARTTLS 或隐式 TLS，试发确认后启用。在账户安全中验证恢复邮箱，测试找回。开放注册前检查发信、域名和配额，在平台邮件设置单独启用并实测注册。忘记管理员密码且无法收信时，依次执行 docker compose stop server、docker compose run --rm --no-deps server reset-admin-password admin 和 docker compose start server。
+
+冻结配置与业务写入后运行 ./backup.sh，备份含凭据和数据库。加密后离机保存，另存邮件密钥并单独保护。代理证书和私钥另备。恢复时先停原项目释放端口，在全新解压目录执行 ./restore.sh /绝对路径/backup-目录 和 ./doctor.sh。仅使用可信、权限完整、同版本备份。核对账号、空间、节点和新会话。失败保留新卷排查，切回前先停止新项目，再启动原项目。注意切换后的新增写入不会自动合并。
+
+./upgrade.sh 仅验证备份并按原摘要重建同版服务，活动连接中断，失败尝试以原卷重启。跨版本待验证，数据库不兼容时禁止直接降级，按上面的新卷流程恢复配套版本。docker compose down 保留外部卷。
+### Docker 权限和浏览器长连接
+
+按需辅助进程以受限 root 访问 Docker socket。核对常规属主 root:docker 和权限 0660。自定义属主可能导致发现正常而连接报 docker_inspect_failed。不要开放全局读写。代理仅在 WebSocket 的 HTTPS Origin 与 Host 一致时，将缺失或 same-site 的 Fetch Metadata 补为 same-origin。保留原始 Origin，同时验证正常握手和异源拒绝。
+
+<!-- bundle:end -->
+
+## CLI 登录
+
+在「资源」页复制 CLI 登录命令，例如 `noderivo login https://console.example.org`。使用浏览器访问控制台的完整地址，保留非默认端口。网关和资源域名仅用于连接。先在本机终端按提示输入控制台账号和密码，再运行目标资源的连接命令。
+
+## 源码部署
+
 首次启动时，Controller 在 PostgreSQL 17 空库执行 `server/internal/database/schema/001_initial.sql`，创建管理员和初始空间。使用已有的首版候选库时，先备份并确认旧迁移已完整执行到 057。
 
 从[本地启动](quickstart.md)开始。Compose 示例提供 PostgreSQL、Server 和 Web/Nginx，默认仅在本机回环地址发布 Console。数据库数据存放在 Compose volume 中。

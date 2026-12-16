@@ -542,8 +542,8 @@ func TestReverseTunnelControlSessionAndBinaryRelay(t *testing.T) {
 	agentToken := "this-is-a-valid-node-token-with-enough-entropy"
 	fake.tokenHash = digest(agentToken)
 	containerID := strings.Repeat("a", 64)
-	fake.nodes["node-1"] = domain.Node{ID: "node-1", Name: "bj-vpn"}
-	fake.services["service-1"] = domain.Service{ID: "service-1", NodeID: "node-1", NodeName: "bj-vpn", Name: "postgres", Type: "postgres", RuntimeType: "docker", RuntimeRef: &containerID, EndpointType: "docker", EndpointHost: "postgres", EndpointPort: 5432, InternalPort: intPtr(5432)}
+	fake.nodes["node-1"] = domain.Node{ID: "node-1", Name: "qa-jump"}
+	fake.services["service-1"] = domain.Service{ID: "service-1", NodeID: "node-1", NodeName: "qa-jump", Name: "postgres", Type: "postgres", RuntimeType: "docker", RuntimeRef: &containerID, EndpointType: "docker", EndpointHost: "postgres", EndpointPort: 5432, InternalPort: intPtr(5432)}
 	server := httptest.NewServer(newMemoryAPI(fake, slog.New(slog.NewTextHandler(io.Discard, nil)), "admin", string(hash), time.Hour, false).Handler())
 	defer server.Close()
 

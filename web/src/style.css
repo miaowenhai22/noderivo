@@ -409,7 +409,11 @@ td small { display: block; margin-top: 4px; color: #879189; }
 .client-hint strong { font-size: 12px; }
 .first-use, .connection-details { padding: 14px 0; border-top: 1px solid #e5eae6; }
 .workspace > .cli-setup { border-top: 0; padding: 0 0 14px; }
-.first-use > div { padding-top: 5px; }
+.cli-setup .cli-login { margin: 0 0 10px; }
+.cli-setup .command-block > div { flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
+.cli-login code { flex: 1 1 220px; min-width: 0; padding: 0; white-space: normal; overflow-wrap: anywhere; font-weight: 500; }
+.cli-login button { margin-left: auto; }
+.cli-setup .primary-command button { padding: 7px 10px; }
 .first-use p { margin: 10px 0; color: #748078; font-size: 12px; }
 .connection-details .facts { margin-bottom: 0; }
 .role-chips { display: flex; flex-wrap: wrap; gap: 5px; }

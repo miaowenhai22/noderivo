@@ -2,6 +2,48 @@
 
 English | [简体中文](../../docs/self-hosting.md)
 
+<!-- bundle:start -->
+## Standalone package 0.1.0-r1 (candidate)
+
+Use a fresh Linux amd64 host with root access, rootful Docker Engine on the local socket and default bridge, Compose v2.24+, Python 3.10+, curl, ca-certificates, tar, sha256sum and an existing host Nginx. Allow anonymous pulls from GHCR and mirror.gcr.io. Only expose HTTPS 443. Reserve loopback ports 8088 and 8090. PostgreSQL has no published port.
+
+Point your equivalents of console.example.org, gw.example.org and *.r.example.org at the proxy. Keep both named hosts outside the resource zone. Supply a certificate chain covering all names and a private key. Use DNS validation for wildcard issuance. Adapt proxy.conf including the escaped regex and paths, include it in the Nginx http block, run nginx -t and reload. Listen on the Docker bridge address too and allow port 443 from the project network. Containers resolve the two names to host-gateway and verify HTTPS using the same names. Never map them to container loopback. For private PKI supply --ca with a combined system and private root PEM and configure client trust separately.
+
+Verify the checksums from a trusted source inside a root-controlled directory. Enter three lowercase hostnames in settings and a 12–72 byte password at the prompt. For automation add --config settings --password-file /root/admin.pass with a root-owned 0600 single-line file. Securely remove that file after installation.
+
+~~~sh
+sha256sum -c SHA256SUMS
+tar xzf noderivo-self-hosted-0.1.0-r1.tar.gz
+cd noderivo-self-hosted-0.1.0-r1
+cp .env.example settings
+vi settings
+./install.sh
+./doctor.sh
+~~~
+
+Sign in as admin, create a node and follow the same-origin installation command on a second Linux amd64 host with systemd. Enter the token separately. The Agent needs outbound HTTPS/WSS and privileged Docker access for container discovery. Verify heartbeat and port identity. As Owner, enable the HTTP Profile and open the service. Check the resource domain and the application's own login. Doctor checks control endpoints, TLS and downloads. Verify application traffic separately.
+
+### Settings and maintenance
+
+images.env pins application images and the package revision. The PostgreSQL 17 digest is also recorded in .env alongside the project name, domains, separate database passwords, bcrypt hash, gateway and mail keys. UID 65532 reads the trust bundle and gateways.json under state. The default route loads at startup without automatic registration. Preserve permissions and never print expanded Compose configuration. Reinstall reuses settings. From a clean shell use docker compose stop and docker compose up -d --wait. On failure check docker compose ps, ports, volume labels, certificates, bridge firewall and matching route keys before retrying install and doctor. Never adopt unknown databases or delete volumes to retry.
+
+Secure cookies are required. Registration defaults off. SMTP is optional. Configure STARTTLS or implicit TLS in platform mail settings, confirm test delivery, then enable. Verify a recovery address in account security and test recovery. Review sender domain and quotas before enabling registration separately and testing it. For emergency local admin reset run docker compose stop server, docker compose run --rm --no-deps server reset-admin-password admin, then docker compose start server.
+
+Freeze writes and configuration changes for ./backup.sh. Encrypt the resulting directory containing credentials and database before taking it off-host. Protect a separate copy of the mail key. Back up proxy certificates and keys separately. Stop the old project to release ports. In a newly extracted matching package run ./restore.sh /absolute/path/to/backup-directory and ./doctor.sh using only a trusted backup with permissions preserved. Verify accounts, workspaces, nodes and new sessions. On failure retain the new volume, stop the new project and start the old one. Later writes will not merge automatically.
+
+./upgrade.sh verifies a backup and recreates services at the same pinned release. Connections close. On failure it attempts restart on the original volume. Cross-version upgrades remain unverified. If schemas are incompatible restore the matching release into a new volume. docker compose down retains the external volume.
+### Docker access and browser upgrades
+
+The one-shot helper needs access to the Docker socket as a capability-limited root process. Check the conventional root:docker owner and 0660 mode. Custom socket ownership can cause docker_inspect_failed despite working discovery. Never grant world access. The proxy only fills missing or same-site Fetch Metadata for WebSocket requests whose HTTPS Origin exactly matches Host. Preserve the original Origin. Test both a valid upgrade and denial from another origin.
+
+<!-- bundle:end -->
+
+## CLI sign-in
+
+Under Resources, copy the CLI sign-in command, for example `noderivo login https://console.example.org`. Use the console origin shown in your browser, including any non-default port. Gateway and resource domains are for connections only. Enter your console credentials in the terminal when prompted, then run the connection command for your resource.
+
+## Source deployment
+
 On first start the Controller applies `server/internal/database/schema/001_initial.sql` to an empty PostgreSQL 17 database, then creates the administrator and initial workspace. To reuse a pre-release database, back it up and complete the earlier migrations through 057 first.
 
 Start with the [local console](quickstart.md). Compose runs PostgreSQL, the Controller and Web/Nginx. The database persists in a named volume.

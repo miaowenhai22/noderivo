@@ -1,0 +1,89 @@
+name: ${PROJECT:?run install.sh}
+x-edge: &edge
+  restart: unless-stopped
+  image: ${SERVER:?}
+  extra_hosts:
+    - "${GATEWAY}:host-gateway"
+    - "${CONSOLE}:host-gateway"
+x-common: &common
+  NODERIVO_CONSOLE_ORIGIN: https://${CONSOLE}
+  NODERIVO_ACCESS_ZONE: ${ZONE}
+  SSL_CERT_FILE: /run/trust.pem
+services:
+  postgres:
+    image: ${PG:?}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: noderivo
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_ROOT:?}
+      NODERIVO_DB_APP_PASSWORD: ${DB_APP:?}
+    volumes:
+      - ./init-controller-db.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+      - data:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "noderivo"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  server:
+    <<: *edge
+    networks: [database, default]
+    environment:
+      <<: *common
+      NODERIVO_DATABASE_URL: postgres://noderivo_app:${DB_APP:?}@postgres:5432/noderivo?sslmode=disable
+      NODERIVO_GATEWAYS_FILE: /run/gateways.json
+      NODERIVO_MAIL_MASTER_KEY: ${MAIL_KEY:?}
+      NODERIVO_ADMIN_PASSWORD_HASH: ${ADMIN_HASH:?}
+      NODERIVO_ADMIN_USERNAME: admin
+      NODERIVO_LISTEN_ADDR: ":8080"
+      NODERIVO_COOKIE_SECURE: "true"
+      NODERIVO_PUBLIC_SIGNUP: "false"
+      NODERIVO_REQUIRE_ADMIN_RECOVERY_EMAIL: "false"
+    volumes:
+      - ./state/gateways.json:/run/gateways.json:ro
+      - ./state/trust.pem:/run/trust.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/noderivo-server", "--healthcheck"]
+      interval: 4s
+      timeout: 3s
+      retries: 20
+  gateway:
+    <<: *edge
+    entrypoint: ["/noderivo-gateway"]
+    environment:
+      <<: *common
+      NODERIVO_GATEWAY_KEY: ${GW_KEY:?}
+      NODERIVO_GATEWAY_LISTEN: ":8090"
+      NODERIVO_CONTROLLER_ORIGIN: https://${CONSOLE}
+      NODERIVO_RELAY_ORIGIN: http://127.0.0.1:8090
+    volumes:
+      - ./state/trust.pem:/run/trust.pem:ro
+    ports: ["127.0.0.1:8090:8090"]
+  web:
+    image: ${WEB:?}
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+    environment:
+      NODERIVO_CONSOLE_HOST: ${CONSOLE}
+    ports: ["127.0.0.1:8088:80"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -H 'Host: ${CONSOLE}' http://127.0.0.1/healthz && curl -fsS http://gateway:8090/healthz"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+networks:
+  database:
+    internal: true
+volumes:
+  data:
+    external: true
+    name: ${PROJECT}_data

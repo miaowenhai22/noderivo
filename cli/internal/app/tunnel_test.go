@@ -136,11 +136,11 @@ func TestSSHTransportRejectsNonLoopbackTarget(t *testing.T) {
 func TestSSHAgentArgumentsAreRestricted(t *testing.T) {
 	var plan ConnectPlan
 	plan.Transport.Type = "ssh-agent"
-	plan.Transport.HostAlias = "bj-vpn"
+	plan.Transport.HostAlias = "qa-jump"
 	plan.Transport.AgentPath = "/usr/local/bin/noderivo-agent"
 	plan.Transport.ContainerID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	plan.Target.Port = 5432
-	want := []string{"-T", "-o", "ExitOnForwardFailure=yes", "bj-vpn", "/usr/local/bin/noderivo-agent", "proxy", "--container", plan.Transport.ContainerID, "--port", "5432", "--check"}
+	want := []string{"-T", "-o", "ExitOnForwardFailure=yes", "qa-jump", "/usr/local/bin/noderivo-agent", "proxy", "--container", plan.Transport.ContainerID, "--port", "5432", "--check"}
 	if got := sshAgentArguments(plan, true); !reflect.DeepEqual(got, want) {
 		t.Fatalf("arguments = %#v, want %#v", got, want)
 	}
