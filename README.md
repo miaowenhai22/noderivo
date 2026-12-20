@@ -1,8 +1,10 @@
-# NodeRivo · A searchable directory of services on your servers
+# NodeRivo · Remote access to private web apps, SSH and databases
 
 English | [简体中文](README.zh-CN.md)
 
-**Reach services on your servers without opening their ports to the internet.** With hosted NodeRivo, install the Agent on a Linux server. It connects outbound and discovers services. Your team can find the orders database or admin dashboard by name without adding an inbound firewall rule or setting up router port forwarding for each service.
+**Find a service by name and connect without exposing its port to the internet.** Open a Grafana dashboard in your browser or use the NodeRivo CLI to connect your usual PostgreSQL client to a private database.
+
+Install the Agent on a Linux server. It connects outbound and discovers services for your team’s searchable directory. Use hosted NodeRivo or self-host the Controller and Gateway on your own infrastructure.
 
 **[Try it online](https://console.noderivo.com/#/account/signup)** · [Self-host](en/docs/self-hosting.md) · [Local demo](en/docs/quickstart.md) · [Sign in](https://console.noderivo.com/)
 
