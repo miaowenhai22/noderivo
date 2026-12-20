@@ -1,8 +1,10 @@
-# NodeRivo · 把服务器上的服务变成团队可搜索的连接清单
+# NodeRivo · 远程访问内网 Web 应用、SSH 和数据库
 
 [English](README.md) | 简体中文
 
-**访问服务器上的内部服务，无需把业务端口开放到公网。** 使用官方托管版时，在 Linux 服务器上安装 Agent，它会主动连出并发现服务。团队成员可以按名称查找订单库或管理后台，无需为每个服务单独添加防火墙入站规则或配置路由器端口转发。
+**按名称查找服务，无需把业务端口开放到公网。** 你可以在浏览器里打开内网 Grafana 仪表盘，也可以通过 NodeRivo CLI 建立连接，再用常用的 PostgreSQL 客户端访问数据库。
+
+在 Linux 服务器上安装 Agent 后，它会主动连出并发现服务，团队成员可以在资源清单中搜索服务名或端口。你可以使用官方托管版，也可以自行部署控制器和网关。
 
 **[在线试用](https://console.noderivo.com/#/account/signup)** · [单机自建](docs/self-hosting.md) · [本地试用](docs/quickstart.md) · [已有账号登录](https://console.noderivo.com/)
 
