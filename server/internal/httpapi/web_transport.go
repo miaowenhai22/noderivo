@@ -83,6 +83,21 @@ func webDialFailureReason(err error) string {
 	}
 }
 
+// A pooled connection can win the race with the audited dial. Cancellation
+// of the follow-up lookup is not evidence that the target changed.
+func webRecheckFailureReason(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "dial_canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "dial_timeout"
+	case errors.Is(err, store.ErrNotFound):
+		return "target_changed"
+	default:
+		return "recheck_failed"
+	}
+}
+
 func (a *API) finalizeWebDialFailure(webStore store.WebAccessStore, auditID, reason string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -123,7 +138,7 @@ func (a *API) prepareWebDial(ctx context.Context, user domain.User, resourceID s
 		err = store.ErrNotFound
 	}
 	if err != nil {
-		a.finalizeWebDialFailure(webStore, auditID, "target_changed")
+		a.finalizeWebDialFailure(webStore, auditID, webRecheckFailureReason(err))
 		return serverTunnel.WebDialInput{}, err
 	}
 	return serverTunnel.WebDialInput{

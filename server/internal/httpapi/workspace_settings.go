@@ -34,6 +34,13 @@ func (a *API) nodeGateway(ctx context.Context, workspace, node string) (*tunnel.
 	if err != nil {
 		return nil, err
 	}
+	return a.gatewayForOrigin(workspace, origin)
+}
+
+func (a *API) gatewayForOrigin(workspace, origin string) (*tunnel.Gateway, error) {
+	if len(a.gateways) == 0 {
+		return nil, nil
+	}
 	if origin == "" {
 		return a.workspaceGateway(workspace), nil
 	}
@@ -71,7 +78,7 @@ func (a *API) workspaceSettings(w http.ResponseWriter, r *http.Request) {
 		if g := a.workspaceGateway(user.WorkspaceID); g != nil {
 			inherited = g.Origin
 		}
-		writeJSON(w, 200, map[string]any{"preferences": p, "gateways": options, "official": official, "inherited": inherited})
+		writeJSON(w, 200, map[string]any{"mesh": a.meshStatus(r.Context(), user), "preferences": p, "gateways": options, "official": official, "inherited": inherited})
 		return
 	}
 	if user.WorkspaceRole != "owner" {
@@ -109,7 +116,7 @@ func (a *API) workspaceSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "invalid_gateway", "origin required")
 			return
 		}
-		if _, allowed := a.availableGateways(user.WorkspaceID)[*input.Origin]; *input.Origin != "" && !allowed {
+		if option, allowed := a.availableGateways(user.WorkspaceID)[*input.Origin]; *input.Origin != "" && (!allowed || option.NoAgent) {
 			writeError(w, 400, "invalid_gateway", "gateway unavailable")
 			return
 		}
@@ -118,4 +125,40 @@ func (a *API) workspaceSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) gatewayByID(workspace string, anchor *tunnel.Gateway, id string, agent bool) (*tunnel.Gateway, error) {
+	if id == "" {
+		return anchor, nil
+	}
+	if anchor != nil && anchor.Mesh != "" {
+		for _, g := range a.availableGateways(workspace) {
+			if g.ID == id && anchor.SameNetwork(g) && ((agent && !g.NoAgent) || (!agent && !g.NoIngress)) {
+				return &g, nil
+			}
+		}
+	}
+	return nil, errors.New("gateway outside assignment")
+}
+
+func (a *API) agentGateway(ctx context.Context, workspace, node string, anchor *tunnel.Gateway) (*tunnel.Gateway, string, error) {
+	choice := a.tunnels.AgentChoice(node)
+	if anchor == nil || anchor.Mesh == "" {
+		if choice != "" {
+			return nil, "", errors.New("stale agent selection")
+		}
+		return anchor, choice, nil
+	}
+	if choice != "" && choice != anchor.ID {
+		st, ok := a.store.(store.WorkspaceSettingsStore)
+		if !ok {
+			return nil, "", errors.New("missing gateway settings")
+		}
+		origin, err := st.EffectiveGatewayOrigin(ctx, workspace, node)
+		if err != nil || origin != "" {
+			return nil, "", errors.New("pinned gateway")
+		}
+	}
+	dest, err := a.gatewayByID(workspace, anchor, choice, true)
+	return dest, choice, err
 }

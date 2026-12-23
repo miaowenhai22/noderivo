@@ -117,6 +117,7 @@ type UsabilityStore interface {
 // WebAccessStore is a Server-only foundation. It is deliberately separate
 // from the qualified CLI/Agent Store interface and exposes no arbitrary dial.
 type WebAccessStore interface {
+	GetWebAccessTarget(context.Context, string) (WebAccessTarget, error)
 	ConfirmHTTPProfile(context.Context, string, string, string) (HTTPProfile, error)
 	GetApprovedHTTPProfile(context.Context, string) (HTTPProfile, domain.Service, error)
 	DisableHTTPProfile(context.Context, string, string) error

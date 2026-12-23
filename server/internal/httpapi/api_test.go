@@ -694,6 +694,21 @@ func TestAgentUpgradeAPIUsesOnlineControlConnection(t *testing.T) {
 	client := newTestClient(apiServer.Handler())
 	response := client.call(t, http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "admin", "password": "correct horse battery staple"}, "")
 	response.Body.Close()
+	node := fake.nodes["node-1"]
+	mac := "macOS"
+	node.OS = &mac
+	fake.nodes["node-1"] = node
+	apiServer.setNodeStatus(&node)
+	if node.AgentUpgradeAvailable {
+		t.Fatal("Intel Mac advertised a Linux upgrade")
+	}
+	response = client.call(t, http.MethodPost, "/api/v1/nodes/node-1/agent-upgrade", nil, client.cookie(t, csrfCookie))
+	response.Body.Close()
+	if response.StatusCode != http.StatusUnprocessableEntity || len(commands) != 0 {
+		t.Fatal("upgrade sent to Intel Mac")
+	}
+	node.OS = nil
+	fake.nodes["node-1"] = node
 	response = client.call(t, http.MethodPost, "/api/v1/nodes/node-1/agent-upgrade", nil, client.cookie(t, csrfCookie))
 	if response.StatusCode != http.StatusAccepted {
 		body, _ := io.ReadAll(response.Body)

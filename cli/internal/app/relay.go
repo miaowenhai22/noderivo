@@ -121,6 +121,9 @@ func (r RelayTransport) forward(ctx context.Context, plan ConnectPlan, localPort
 	parsed.RawQuery = query.Encode()
 	connection, err := gateway.Dial(ctx, parsed.String(), created.Ticket)
 	if err != nil {
+		if ctx.Err() == nil {
+			r.Client.selector.ReportDialFailure(created.chosen)
+		}
 		return fmt.Errorf("connect relay: %w", err)
 	}
 	defer connection.Close(websocket.StatusNormalClosure, "local client closed")
@@ -130,6 +133,9 @@ func (r RelayTransport) forward(ctx context.Context, plan ConnectPlan, localPort
 	}
 	relay := websocket.NetConn(ctx, connection, websocket.MessageBinary)
 	defer relay.Close()
+	if created.StreamFIN {
+		return gateway.CopyFIN(ctx, local, relay)
+	}
 	return copyRelay(local, relay)
 }
 

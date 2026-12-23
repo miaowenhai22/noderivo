@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -27,6 +28,9 @@ func (r Requester) MarkReady() error {
 }
 
 func (r Requester) Request(targetVersion string) error {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		return errors.New("managed upgrades require Linux amd64; rerun the installer")
+	}
 	targetVersion = strings.TrimSpace(targetVersion)
 	if targetVersion == "" || len(targetVersion) > 100 || strings.ContainsAny(targetVersion, "\r\n/\\") {
 		return errors.New("invalid target version")

@@ -67,9 +67,39 @@ func placementName(plan ConnectPlan) string {
 	return plan.Node.Name
 }
 
+const helpText = `Usage: noderivo <command> [options]
+
+Account
+  login [server]                 Sign in to your Console
+  whoami                         Show the signed-in account
+  logout                         Sign out
+
+Workspaces and resources
+  workspace [workspace-id]       List workspaces or select one
+  businesses [--json]            List businesses
+  resources [business] [--json]  List resources in the current workspace
+  servers [--json]               List servers
+  connect <resource>:<action>    Open a local tunnel [--gateway <id>]
+  gateway list|test|status|explain <resource>:<action>    Inspect relay selection
+
+CLI
+  version                        Show the installed version
+  update check [--json]          Check for updates
+  update                         Install the latest version
+  help, -h, --help               Show this help
+`
+
+func isHelp(args []string) bool {
+	return len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help"
+}
+
 func (a *App) Run(args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: noderivo <businesses|resources|servers|workspace|connect|update|login|logout|whoami|version>")
+	if isHelp(args) {
+		if len(args) > 1 {
+			return errors.New("usage: noderivo help")
+		}
+		_, err := io.WriteString(a.Out, helpText)
+		return err
 	}
 	switch args[0] {
 	case "version", "--version", "-v":
@@ -120,12 +150,18 @@ func (a *App) Run(args []string) error {
 			return err
 		}
 		return a.servers(jsonOutput)
+	case "gateway":
+		return a.gatewayCommand(args[1:])
 	case "connect":
+		args, mode, err := gatewayArgs(args)
+		if err != nil {
+			return err
+		}
 		selector, nodeID, placementID, localPort, jsonOutput, err := parseTunnelArgs(args)
 		if err != nil {
 			return err
 		}
-		return a.tunnel(selector, nodeID, placementID, localPort, jsonOutput)
+		return a.tunnel(mode, selector, nodeID, placementID, localPort, jsonOutput)
 	case "update":
 		return a.updateCommand(args[1:])
 	default:
@@ -466,6 +502,7 @@ func (a *App) login(rawServer string) error {
 		}
 	}
 	fmt.Fprintf(a.Out, "Logged in to %s as %s (expires %s).\n", server, response.Username, response.ExpiresAt.Local().Format(time.RFC3339))
+	fmt.Fprintln(a.Out, "Next: run `noderivo whoami` to verify your account or `noderivo resources` to list resources.")
 	return nil
 }
 
@@ -510,18 +547,22 @@ func (a *App) logout() error {
 	return nil
 }
 
-func (a *App) tunnel(selector, nodeID, placementID string, requestedPort int, jsonOutput bool) error {
+func (a *App) tunnel(mode, selector, nodeID, placementID string, requestedPort int, jsonOutput bool) error {
 	cfg, err := LoadConfig()
 	if err != nil {
 		return err
 	}
 	client := NewClient(cfg)
+	client.gatewayMode = mode
 	plan, err := client.ResolveCapabilityTarget(a.context(), selector, nodeID, placementID)
 	if err != nil {
 		return err
 	}
 	if plan.Transport.Type != "relay" && plan.Transport.Type != "ssh" && plan.Transport.Type != "ssh-agent" {
 		return fmt.Errorf("unsupported transport %q", plan.Transport.Type)
+	}
+	if mode != "" && plan.Transport.Type != "relay" {
+		return errors.New("--gateway requires relay transport")
 	}
 	if plan.Transport.Type == "relay" {
 		return a.relayTunnel(client, plan, requestedPort, jsonOutput)

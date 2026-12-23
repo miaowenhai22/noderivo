@@ -207,7 +207,7 @@ func (a *App) replaceDownloadedBinary(source, destination string) error {
 // MaybeNotifyUpdate performs a cached, best-effort check while the user's
 // command is running or after it succeeds. It never changes its exit status.
 func (a *App) MaybeNotifyUpdate(args []string) {
-	if len(args) == 0 || os.Getenv("NODERIVO_SKIP_UPDATE_CHECK") == "1" || args[0] == "update" || containsArg(args, "--json") || a.Err == nil {
+	if isHelp(args) || os.Getenv("NODERIVO_SKIP_UPDATE_CHECK") == "1" || args[0] == "update" || containsArg(args, "--json") || a.Err == nil {
 		return
 	}
 	baseURL, err := a.updateServer()

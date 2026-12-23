@@ -81,7 +81,34 @@ func TestHostSocketResourceAndProfileDoNotTransferToReplacement(t *testing.T) {
 	if _, _, err := st.GetApprovedHTTPProfile(ctx, oldID); err != nil {
 		t.Fatal(err)
 	}
+	checkTarget := func(origin string) {
+		t.Helper()
+		target, err := st.GetWebAccessTarget(ctx, oldID)
+		if err != nil || target.Service.RuntimeRef == nil || *target.Service.RuntimeRef != "socket:101" || target.Service.ID != service.ID || target.Policy.WorkspaceID != workspaceID || target.GatewayOrigin != origin {
+			t.Fatalf("unexpected socket or gateway selection: %v", err)
+		}
+	}
+	checkTarget("")
+	if _, err := pool.Exec(ctx, `UPDATE workspaces SET gateway_origin='https://workspace.test' WHERE id=$1`, workspaceID); err != nil {
+		t.Fatal(err)
+	}
+	checkTarget("https://workspace.test")
+	if _, err := pool.Exec(ctx, `UPDATE nodes SET gateway_origin='https://node.test' WHERE id=$1`, node.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkTarget("https://node.test")
+	if _, err := pool.Exec(ctx, `UPDATE components SET last_discovered_at=now()-interval '16 minutes' WHERE id=$1`, oldID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetWebAccessTarget(ctx, oldID); err == nil {
+		t.Fatal("stale socket accepted")
+	}
+	reconcile("101")
+	checkTarget("https://node.test")
 	reconcile("102")
+	if _, err := st.GetWebAccessTarget(ctx, oldID); err == nil {
+		t.Fatal("replacement inherited web access")
+	}
 	if _, _, err := st.GetApprovedHTTPProfile(ctx, oldID); err == nil {
 		t.Fatal("old HTTP Profile survived socket replacement")
 	}

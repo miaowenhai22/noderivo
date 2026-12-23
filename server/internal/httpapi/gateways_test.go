@@ -3,12 +3,16 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"github.com/miaonex/noderivo/server/internal/store"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/miaonex/noderivo/server/internal/domain"
+	"github.com/miaonex/noderivo/server/internal/store"
 	"github.com/miaonex/noderivo/server/internal/tunnel"
 )
 
@@ -25,6 +29,8 @@ func TestGatewayAssignments(t *testing.T) {
 		{"reuse identical assignment", func(g *tunnel.Gateway) { *g = defaultRoute }, true},
 		{"conflicting ownership on same route", func(g *tunnel.Gateway) { *g = defaultRoute; g.Official = false }, false},
 		{"shared machine credential", func(g *tunnel.Gateway) { g.Key = defaultRoute.Key }, false},
+		{"gateway captured by wildcard", func(g *tunnel.Gateway) { g.Origin = "https://gw.r.official.test" }, false},
+		{"cross gateway wildcard", func(g *tunnel.Gateway) { g.Zone = "gw.official.test" }, false},
 		{"overlapping zones", func(g *tunnel.Gateway) { g.Zone = "inner." + defaultRoute.Zone }, false},
 		{"console inside zone", func(g *tunnel.Gateway) { g.Zone = "platform.test" }, false},
 		{"unprotected origin", func(g *tunnel.Gateway) { g.Origin = "http://gw.customer.test" }, false},
@@ -111,5 +117,152 @@ func TestEffectiveGatewayQuotaOwnership(t *testing.T) {
 		if err != nil || g == nil || *g != *tc.want {
 			t.Fatalf("route %v: %v %v", tc, g, err)
 		}
+	}
+}
+
+func TestHostedSingleGateway(t *testing.T) {
+	const rid = "11111111-1111-4111-8111-111111111111"
+	primary := tunnel.Gateway{Official: true, Origin: "https://gw.example.test", Key: strings.Repeat("a", 32)}
+	other := tunnel.Gateway{Origin: "https://other.example.test", Zone: "r.other.example.test", Key: strings.Repeat("b", 32)}
+	data, err := json.Marshal(map[string]tunnel.Gateway{"default": primary, "shared/other": other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "routes.json")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	pref := &gatewayPreferenceFixture{}
+	a := &API{store: pref, consoleOrigin: "https://console.noderivo.com", accessZone: "r.noderivo.com"}
+	if err := a.LoadGateways(path); err != nil {
+		t.Fatal(err)
+	}
+	g, err := a.nodeGateway(context.Background(), "space", "node")
+	if err != nil || g == nil || g.Origin != primary.Origin || accessHost(rid, g.Zone) != "r-11111111111141118111111111111111.r.noderivo.com" {
+		t.Fatal("unexpected default route or resource host")
+	}
+	pref.origin = other.Origin
+	if g, err := a.nodeGateway(context.Background(), "space", "node"); err != nil || g == nil || *g != other {
+		t.Fatal("explicit gateway must retain its own zone")
+	}
+	a.consoleOrigin = "https://console.example.test"
+	if a.LoadGateways(path) == nil {
+		t.Fatal("self-hosted deployment inherited official zone")
+	}
+}
+
+func TestMeshAssignments(t *testing.T) {
+	const tenant = "11111111-1111-4111-8111-111111111111"
+	anchor := tunnel.Gateway{ID: "a", Mesh: "team", Origin: "https://a.test", Zone: "r.lab.test", Key: strings.Repeat("a", 32)}
+	second := anchor
+	second.ID = "b"
+	second.Origin = "https://b.test"
+	second.Key = strings.Repeat("b", 32)
+	st := &gatewayPreferenceFixture{}
+	a := &API{store: st, consoleOrigin: "https://console.lab.test", accessZone: anchor.Zone}
+	load := func(other tunnel.Gateway) error {
+		data, _ := json.Marshal(map[string]tunnel.Gateway{"default": anchor, tenant: other})
+		path := filepath.Join(t.TempDir(), "mesh.json")
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return a.LoadGateways(path)
+	}
+	for _, change := range []func(*tunnel.Gateway){
+		func(g *tunnel.Gateway) { g.ID = "a" }, func(g *tunnel.Gateway) { g.AgentOrigin = "https://a.test:443" },
+		func(g *tunnel.Gateway) { g.AgentOrigin = "https://x.r.lab.test" }, func(g *tunnel.Gateway) { g.Key = anchor.Key },
+		func(g *tunnel.Gateway) { g.Mesh = "" }, func(g *tunnel.Gateway) { g.Mesh = "foreign" },
+		func(g *tunnel.Gateway) { g.Official = true }, func(g *tunnel.Gateway) { g.Zone = "other.test" },
+	} {
+		x := second
+		change(&x)
+		if load(x) == nil {
+			t.Fatal("unsafe configuration accepted")
+		}
+	}
+	if err := load(second); err != nil {
+		t.Fatal(err)
+	}
+	s := &accessSession{gatewayOrigin: anchor.Origin, workspaceID: "unassigned"}
+	if a.assignedEdge(s, second.Key) {
+		t.Fatal("foreign edge")
+	}
+	s.workspaceID = tenant
+	if !a.assignedEdge(s, second.Key) || !a.assignedEdge(s, anchor.Key) {
+		t.Fatal("same authorized group")
+	}
+	check := func(agent bool, n int) {
+		t.Helper()
+		list, err := a.choices(t.Context(), tenant, "node", agent)
+		if err != nil || len(list) != n {
+			t.Fatalf("candidate count %d expected %d %v", len(list), n, err)
+		}
+		data, _ := json.Marshal(list)
+		if strings.Contains(string(data), anchor.Key) || strings.Contains(string(data), second.Key) {
+			t.Fatal("credential leak")
+		}
+	}
+	check(true, 2)
+	check(false, 2)
+	st.origin = second.Origin
+	check(true, 1)
+	second.NoIngress = true
+	if err := load(second); err != nil {
+		t.Fatal(err)
+	}
+	check(false, 1)
+	if a.assignedEdge(s, second.Key) {
+		t.Fatal("Agent-only ingress")
+	}
+}
+
+type interruptedSessionStore struct{ store.Store }
+
+func (*interruptedSessionStore) GetSession(context.Context, string) (domain.Session, error) {
+	return domain.Session{}, context.DeadlineExceeded
+}
+
+func TestInterruptedAccessCheck(t *testing.T) {
+	a := &API{store: &interruptedSessionStore{}}
+	session := &accessSession{expires: time.Now().Add(time.Hour)}
+	if _, err := a.validateAccess(t.Context(), session); err == nil || permitStatus(err) != 503 {
+		t.Fatal("authorization timeout must deny without clearing credentials")
+	}
+	session.expires = time.Now().Add(-time.Second)
+	if _, err := a.validateAccess(t.Context(), session); err == nil || permitStatus(err) != 401 {
+		t.Fatal("expired session must still be rejected")
+	}
+}
+
+func TestIngressMustReachCurrentAgent(t *testing.T) {
+	mgr := tunnel.NewManager(time.Minute, tunnel.Hooks{})
+	api := &API{store: &gatewayPreferenceFixture{}, tunnels: mgr, gateways: map[string]tunnel.Gateway{}}
+	// All three public endpoints respond. Only A can reach B via Peer.
+	for _, id := range []string{"a", "b", "c"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/gateway/stats" || r.Header.Get("Authorization") != "Bearer "+id {
+				t.Error("wrong endpoint or credential")
+			}
+			json.NewEncoder(w).Encode(map[string]any{"id": id, "peers": map[string]bool{"b": id == "a"}})
+		}))
+		t.Cleanup(srv.Close)
+		label := "shared/" + id
+		if id == "a" {
+			label = "default"
+		}
+		api.gateways[label] = tunnel.Gateway{ID: id, Mesh: "lab", Origin: srv.URL, Key: id, Zone: "r.lab.test"}
+	}
+	off := mgr.RegisterRoute("node", "b", false, nil, func() {})
+	list, err := api.choices(t.Context(), "space", "node", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := api.reachableIngress(t.Context(), "space", "node", list)
+	if len(live) != 2 || live[0].ID != "a" || live[1].ID != "b" {
+		t.Fatal("unhealthy directed path advertised")
+	}
+	off()
+	if len(api.reachableIngress(t.Context(), "space", "node", list)) != 0 {
+		t.Fatal("offline node has a route")
 	}
 }

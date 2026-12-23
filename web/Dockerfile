@@ -10,12 +10,15 @@ COPY VERSION ./VERSION
 COPY agent ./agent
 COPY cli ./cli
 COPY internal ./internal
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false \
-      -trimpath -ldflags="-s -w -X main.version=$AGENT_RELEASE_VERSION" \
-      -o /out/noderivo-agent-linux-amd64 ./agent/cmd/noderivo-agent && \
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false \
-      -trimpath -ldflags="-s -w -X main.version=$AGENT_RELEASE_VERSION" \
-      -o /out/noderivo-agent-updater-linux-amd64 ./agent/cmd/noderivo-agent-updater && \
+RUN set -eu; for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do \
+      export CGO_ENABLED=0 GOOS="${target%-*}" GOARCH="${target#*-}"; \
+      go build -buildvcs=false -trimpath -ldflags="-s -w -X main.version=$AGENT_RELEASE_VERSION" \
+        -o "/out/noderivo-agent-$target" ./agent/cmd/noderivo-agent; \
+      if [ "$GOOS" = linux ]; then \
+        go build -buildvcs=false -trimpath -ldflags="-s -w -X main.version=$AGENT_RELEASE_VERSION" \
+          -o "/out/noderivo-agent-updater-$target" ./agent/cmd/noderivo-agent-updater; \
+      fi; \
+    done; unset GOOS GOARCH CGO_ENABLED; \
     for ARCH in arm64 amd64; do \
       CGO_ENABLED=0 GOOS=darwin GOARCH="$ARCH" go build -buildvcs=false \
         -trimpath -ldflags="-s -w -X main.version=$RELEASE_VERSION -X main.gitCommit=$BUILD_GIT_COMMIT -X main.buildTime=$BUILD_TIME" \
@@ -44,7 +47,7 @@ COPY deploy/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY --from=tools-build /out/ /usr/share/nginx/html/downloads/
 RUN cd /usr/share/nginx/html/downloads && \
-    for artifact in noderivo-agent-linux-amd64 noderivo-agent-updater-linux-amd64 noderivo-darwin-arm64 noderivo-darwin-amd64 noderivo-linux-arm64 noderivo-linux-amd64; do \
+    for artifact in noderivo-agent-linux-arm64 noderivo-agent-updater-linux-arm64 noderivo-agent-darwin-amd64 noderivo-agent-darwin-arm64 noderivo-agent-linux-amd64 noderivo-agent-updater-linux-amd64 noderivo-darwin-arm64 noderivo-darwin-amd64 noderivo-linux-arm64 noderivo-linux-amd64; do \
       sha256sum "$artifact" > "$artifact.sha256"; \
     done && \
     agent_hash="$(sha256sum noderivo-agent-linux-amd64 | awk '{print $1}')" && \

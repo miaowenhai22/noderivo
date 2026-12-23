@@ -37,6 +37,8 @@ const (
 )
 
 type API struct {
+	gatewayHealth       sync.Map // configured ID -> latest bounded status probe
+	scheduler           scheduler
 	mailKey             []byte
 	publicMail          *accountMail
 	allowSignup         bool
@@ -153,7 +155,10 @@ func (a *API) SetTrustedProxyCIDRs(prefixes []netip.Prefix) {
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/gateway/web/permit", a.gatewayPermit)
+	mux.HandleFunc("GET /api/v1/gateway/web/permit/v2", a.gatewayPermitV2)
 	mux.HandleFunc("POST /api/v1/gateway/web/dial", a.gatewayWebDial)
+	mux.HandleFunc("GET /api/v1/gateway/ingress", a.ingress)
+	mux.Handle("PUT /api/v1/admin/gateways/{gateway}/policy", a.auth(a.adminOnly(http.HandlerFunc(a.setGatewayPriority)), true))
 	mux.HandleFunc("POST /api/v1/gateway/web/bootstrap", a.gatewayBootstrap)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -197,6 +202,8 @@ func (a *API) Handler() http.Handler {
 	mux.Handle("GET /api/tunnel-sessions/{id}", a.cliAuth(http.HandlerFunc(a.getTunnelSession)))
 	mux.Handle("POST /api/v1/agent/heartbeat", a.agentAuth(http.HandlerFunc(a.heartbeat)))
 	mux.Handle("POST /api/v1/agent/report", a.agentAuth(http.HandlerFunc(a.report)))
+	mux.Handle("GET /api/v1/agent/gateways", a.agentAuth(http.HandlerFunc(a.gatewayChoices)))
+	mux.Handle("GET /api/v1/cli/gateways", a.cliAuth(http.HandlerFunc(a.gatewayChoices)))
 	mux.Handle("GET /api/v1/agent/control", a.agentAuth(http.HandlerFunc(a.agentControl)))
 	if a.gateways == nil {
 		mux.HandleFunc("GET /api/v1/tunnels/relay", a.tunnelRelay)
@@ -239,6 +246,7 @@ func (a *API) Handler() http.Handler {
 	mux.Handle("POST /api/v1/admin/workspaces", a.auth(a.adminOnly(http.HandlerFunc(a.createWorkspace)), true))
 	mux.Handle("POST /api/v1/admin/workspaces/{id}/owner", a.auth(a.adminOnly(http.HandlerFunc(a.changeWorkspaceOwner)), true))
 	mux.Handle("POST /api/v1/workspaces/{id}/owner", a.auth(http.HandlerFunc(a.changeWorkspaceOwner), true))
+	mux.Handle("PUT /api/v1/admin/gateways/{gateway}/priority", a.auth(a.adminOnly(http.HandlerFunc(a.setGatewayPriority)), true))
 	mux.Handle("GET /api/v1/admin/mail", a.auth(a.adminOnly(http.HandlerFunc(a.platformMail)), false))
 	mux.Handle("POST /api/v1/admin/mail/{action}", a.auth(a.adminOnly(http.HandlerFunc(a.platformMail)), true))
 	mux.Handle("GET /api/v1/admin/users", a.auth(a.adminOnly(http.HandlerFunc(a.listUsers)), false))
@@ -1574,6 +1582,15 @@ func (a *API) getNodeEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": events})
 }
 
+// Older Linux agents report distribution names or no OS. Intel Macs
+// share the architecture but cannot run the systemd updater.
+func managedUpgradePlatform(node domain.Node) bool {
+	if node.OS != nil && (strings.EqualFold(*node.OS, "macOS") || strings.EqualFold(*node.OS, "darwin")) {
+		return false
+	}
+	return node.Architecture != nil && (*node.Architecture == "amd64" || *node.Architecture == "x86_64")
+}
+
 func (a *API) upgradeNodeAgent(w http.ResponseWriter, r *http.Request) {
 	nodeID := r.PathValue("id")
 	node, err := a.store.GetNode(r.Context(), nodeID)
@@ -1584,7 +1601,7 @@ func (a *API) upgradeNodeAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "agent_control_offline", "Agent control connection is offline; reinstall the current Agent once to enable managed upgrades")
 		return
 	}
-	if node.Architecture == nil || (*node.Architecture != "amd64" && *node.Architecture != "x86_64") {
+	if !managedUpgradePlatform(node) {
 		writeError(w, http.StatusUnprocessableEntity, "unsupported_architecture", "managed Agent upgrades currently support Linux amd64")
 		return
 	}
@@ -1837,18 +1854,42 @@ func (a *API) createTunnelSession(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, err)
 		return
 	}
-	maxLifetime := 8 * time.Hour
+	grantUntil := time.Now().Add(8 * time.Hour)
 	if level != "standard" {
-		maxLifetime = time.Until(grant.ExpiresAt)
+		grantUntil = grant.ExpiresAt
 	}
 	selected, err := a.nodeGateway(r.Context(), currentUser(r).WorkspaceID, service.NodeID)
+	var dest *serverTunnel.Gateway
+	var choice string
+	if err == nil {
+		dest, choice, err = a.agentGateway(r.Context(), currentUser(r).WorkspaceID, service.NodeID, selected)
+	}
+	if err == nil {
+		selected, err = a.gatewayByID(currentUser(r).WorkspaceID, selected, r.Header.Get("X-Noderivo-Gateway"), false)
+	}
+	op := "tcp"
+	if service.Type == domain.ServiceTypeSSH {
+		op = "ssh"
+	}
 	if err != nil {
 		reason := "gateway_unavailable"
 		_ = a.store.UpdateTunnelAudit(r.Context(), auditID, token.ID, "FAILED", &reason)
 		writeError(w, 503, reason, "selected gateway unavailable")
 		return
 	}
-	created, err := a.tunnels.Create(serverTunnel.CreateInput{WorkspaceID: currentUser(r).WorkspaceID, Gateway: selected, NodeID: service.NodeID, ServiceID: service.ID, AuditID: auditID, TokenID: token.ID, UserID: currentUser(r).ID, RelayURL: "/api/tunnels/relay", Endpoint: endpoint, AuthenticatedAt: r.Context().Value(cliAuthenticatedAtKey{}).(time.Time), GrantID: grant.ID, ConsoleHash: grant.ConsoleHash, MaxLifetime: maxLifetime})
+	created, err := a.tunnels.Create(serverTunnel.CreateInput{WorkspaceID: currentUser(r).WorkspaceID, Gateway: dest,
+		Ingress: selected, Operation: op, AgentChoice: choice,
+		StreamFIN: r.Header.Get("X-Noderivo-Stream") == "fin/1",
+		NodeID:    service.NodeID, ServiceID: service.ID,
+		AuditID:         auditID,
+		TokenID:         token.ID,
+		UserID:          currentUser(r).ID,
+		RelayURL:        "/api/tunnels/relay",
+		Endpoint:        endpoint,
+		AuthenticatedAt: r.Context().Value(cliAuthenticatedAtKey{}).(time.Time),
+		GrantID:         grant.ID, ConsoleHash: grant.ConsoleHash,
+		GrantUntil: grantUntil, Setup: r.Context(),
+	})
 	if err != nil {
 		result := "agent_offline"
 		status := http.StatusConflict
@@ -1880,7 +1921,7 @@ func (a *API) createTunnelSession(w http.ResponseWriter, r *http.Request) {
 	if selected != nil {
 		origin = selected.Origin
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"gateway_origin": origin, "session_id": created.SessionID, "relay_url": "/api/tunnels/relay", "ticket": created.CLITicket, "expires_in": int(time.Until(created.ExpiresAt).Seconds())})
+	writeJSON(w, http.StatusCreated, map[string]any{"gateway_origin": origin, "stream_fin": created.StreamFIN, "session_id": created.SessionID, "relay_url": "/api/tunnels/relay", "ticket": created.CLITicket, "expires_in": int(time.Until(created.ExpiresAt).Seconds())})
 }
 
 func (a *API) validateDockerTunnelTarget(w http.ResponseWriter, r *http.Request, service domain.Service) bool {
@@ -1957,6 +1998,19 @@ func (a *API) agentControl(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 426, "agent_upgrade_required", "gateway-capable Agent required")
 		return
 	}
+	if id := r.Header.Get("X-Noderivo-Gateway"); id != "" {
+		allowed := false
+		list, err := a.agentChoices(r)
+		for _, g := range list {
+			if g.ID == id {
+				allowed = true
+			}
+		}
+		if err != nil || !allowed {
+			writeError(w, 403, "gateway_unavailable", "gateway outside assignment")
+			return
+		}
+	}
 	observedAddress := a.clientIPs.Resolve(r)
 	if observedAddress == "" {
 		writeError(w, http.StatusBadRequest, "invalid_source_address", "unable to determine Agent source address")
@@ -1983,7 +2037,14 @@ func (a *API) agentControl(w http.ResponseWriter, r *http.Request) {
 		defer writeCancel()
 		return wsjson.Write(writeCtx, connection, message)
 	}
-	unregister := a.tunnels.RegisterAgent(nodeID, send, func() { _ = connection.Close(websocket.StatusPolicyViolation, "replaced") })
+	info := serverTunnel.SelectionInfo{}
+	switch reason := r.Header.Get("X-Noderivo-Selection"); reason {
+	case "stable", "lowest_cost", "manual_order":
+		if ms, e := strconv.Atoi(r.Header.Get("X-Noderivo-Probe-Ms")); e == nil && ms >= 0 && ms <= 2500 && r.Header.Get("X-Noderivo-Gateway") != "" {
+			info = serverTunnel.SelectionInfo{Reason: reason, ProbeMS: ms}
+		}
+	}
+	unregister := a.tunnels.RegisterSelectedRoute(nodeID, r.Header.Get("X-Noderivo-Gateway"), info, r.Header.Get("X-Noderivo-Stream") == "fin/1", send, func() { _ = connection.Close(websocket.StatusPolicyViolation, "replaced") })
 	defer unregister()
 	for {
 		var message protocol.ControlMessage
@@ -2019,7 +2080,7 @@ func (a *API) agentControl(w http.ResponseWriter, r *http.Request) {
 				a.logger.Warn("apply Agent inventory", "node_id", nodeID, "error", err)
 			}
 		case protocol.ControlTunnelFailed:
-			a.tunnels.Fail(message.SessionID, message.ErrorCode)
+			a.tunnels.Fail(nodeID, message.SessionID, message.ErrorCode)
 		case protocol.ControlUpgradeStatus:
 			valid := map[string]bool{"ACCEPTED": true, "DOWNLOADING": true, "INSTALLING": true, "SUCCEEDED": true, "FAILED": true}
 			if !valid[message.UpgradeStatus] || message.TargetVersion == "" || len(message.ErrorCode) > 100 {
@@ -2268,7 +2329,7 @@ func validDockerModule(module protocol.DockerModule) bool {
 func (a *API) setNodeStatus(node *domain.Node) {
 	node.LatestAgentVersion = a.agentReleaseVersion
 	node.AgentControlOnline = a.tunnels.AgentOnline(node.ID)
-	node.AgentUpgradeAvailable = node.AgentControlOnline && node.AgentVersion != nil && *node.AgentVersion != a.agentReleaseVersion && node.Architecture != nil && (*node.Architecture == "amd64" || *node.Architecture == "x86_64")
+	node.AgentUpgradeAvailable = node.AgentControlOnline && node.AgentVersion != nil && *node.AgentVersion != a.agentReleaseVersion && managedUpgradePlatform(*node)
 	if node.LastSeenAt == nil {
 		node.Status = "UNKNOWN"
 		return
@@ -2574,6 +2635,9 @@ func (a *API) recoverAndLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				if recovered == http.ErrAbortHandler {
+					panic(recovered)
+				}
 				a.logger.Error("panic", "value", recovered)
 				writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 			}

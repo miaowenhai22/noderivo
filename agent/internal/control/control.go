@@ -2,29 +2,34 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/miaonex/noderivo/internal/gateway"
 	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/miaonex/noderivo/agent/internal/endpoint"
 	agentUpdate "github.com/miaonex/noderivo/agent/internal/update"
+	"github.com/miaonex/noderivo/internal/gateway"
 	"github.com/miaonex/noderivo/internal/protocol"
 )
 
 type Runner struct {
+	selected          string
+	selector          *gateway.Selector
 	BaseURL           string
 	Token             string
 	Version           string
@@ -46,9 +51,14 @@ func (r Runner) Run(ctx context.Context) {
 	if r.Logger == nil {
 		r.Logger = slog.Default()
 	}
+	r.selector = &gateway.Selector{}
 	backoff := time.Second
 	for ctx.Err() == nil {
+		start := time.Now()
 		err := r.connect(ctx)
+		if time.Since(start) > time.Minute {
+			backoff = time.Second
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -72,6 +82,30 @@ func (r Runner) connect(parent context.Context) error {
 		return err
 	}
 	header := http.Header{}
+	mode := os.Getenv("NODERIVO_AGENT_GATEWAY")
+	if mode == "" {
+		mode = "auto"
+	}
+	if r.selector == nil {
+		r.selector = &gateway.Selector{}
+	}
+	selected, err := r.pick(parent, mode)
+	if err != nil {
+		return err
+	}
+	r.selected = selected
+	if selected != "" {
+		header.Set("X-Noderivo-Gateway", selected)
+		decision := r.selector.Explain()
+		for _, m := range decision.Measurements {
+			if m.ID == selected && m.State == "healthy" {
+				header.Set("X-Noderivo-Selection", decision.Reason)
+				header.Set("X-Noderivo-Probe-Ms", strconv.Itoa(m.RTT))
+				break
+			}
+		}
+	}
+	header.Set("X-Noderivo-Stream", "fin/1")
 	header.Set("Authorization", "Bearer "+r.Token)
 	header.Set("X-Noderivo-Control", protocol.GatewayProtocol)
 	connection, response, err := websocket.Dial(parent, controlURL, &websocket.DialOptions{HTTPHeader: header, CompressionMode: websocket.CompressionDisabled})
@@ -89,6 +123,28 @@ func (r Runner) connect(parent context.Context) error {
 		cancel()
 		tunnels.Wait()
 	}()
+	var active atomic.Int32
+	if selected != "" {
+		tunnels.Add(1)
+		go func() {
+			defer tunnels.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(12*time.Second + time.Duration(rand.Int64N(int64(3*time.Second)))):
+				}
+				id, err := r.pick(ctx, mode)
+				if err != nil {
+					continue
+				}
+				if id != selected && active.Load() == 0 {
+					cancel()
+					return
+				}
+			}
+		}()
+	}
 	writer := &sender{connection: connection}
 	if err := r.sendInventory(ctx, writer); err != nil {
 		if ctx.Err() != nil {
@@ -150,9 +206,11 @@ func (r Runner) connect(parent context.Context) error {
 		}
 		switch message.Type {
 		case protocol.ControlOpenTunnel:
+			active.Add(1)
 			tunnels.Add(1)
 			go func() {
 				defer tunnels.Done()
+				defer active.Add(-1)
 				if err := r.openTunnel(ctx, message); err != nil && ctx.Err() == nil {
 					code := classifyTunnelError(err)
 					_ = writer.write(ctx, protocol.ControlMessage{Type: protocol.ControlTunnelFailed, ProtocolVersion: protocol.Version, SessionID: message.SessionID, ErrorCode: code})
@@ -320,12 +378,21 @@ func (r Runner) openTunnel(ctx context.Context, message protocol.ControlMessage)
 	parsedRelay.RawQuery = query.Encode()
 	connection, err := gateway.Dial(ctx, parsedRelay.String(), message.Ticket)
 	if err != nil {
+		if r.selector != nil && ctx.Err() == nil {
+			r.selector.ReportDialFailure(r.selected)
+		}
 		return fmt.Errorf("dial relay WebSocket: %w", err)
 	}
 	defer connection.Close(websocket.StatusNormalClosure, "target closed")
 	connection.SetReadLimit(1 << 20)
 	relay := websocket.NetConn(ctx, connection, websocket.MessageBinary)
 	defer relay.Close()
+	if message.WebTunnel {
+		target = webTarget(target)
+	}
+	if message.StreamFIN && !message.WebTunnel {
+		return gateway.CopyFIN(ctx, target, relay)
+	}
 	return copyBoth(target, relay)
 }
 
@@ -389,4 +456,28 @@ func classifyTunnelError(err error) string {
 	default:
 		return "service_not_found"
 	}
+}
+
+func (r Runner) pick(ctx context.Context, mode string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimSuffix(r.BaseURL, "/")+"/api/v1/agent/gateways", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+r.Token)
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	if mode == "auto" && (res.StatusCode == 404 || res.StatusCode == 405) {
+		return "", nil
+	}
+	var list []gateway.Candidate
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&list) != nil {
+		return "", errors.New("gateway discovery unavailable")
+	}
+	return r.selector.Pick(ctx, mode, list)
 }

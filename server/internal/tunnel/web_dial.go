@@ -40,7 +40,11 @@ func (m *Manager) DialClient(ctx context.Context, in WebDialInput) (WebDialResul
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	created, err := m.Create(CreateInput{
+	op := "http"
+	if in.ReadIdleTimeout == 0 {
+		op = "websocket"
+	}
+	created, err := m.Create(CreateInput{Setup: dialCtx, Operation: op,
 		WorkspaceID: in.WorkspaceID, Gateway: in.Gateway, NodeID: in.NodeID, ServiceID: in.ServiceID, ResourceID: in.ResourceID,
 		AuditID: in.AuditID, UserID: in.UserID, RelayURL: in.RelayURL,
 		Endpoint: in.Endpoint, AuthenticatedAt: in.AuthenticatedAt,

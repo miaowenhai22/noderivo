@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/miaonex/noderivo/internal/gateway"
 	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -329,5 +331,42 @@ func TestOfficialQuotaFollowsSelectedGateway(t *testing.T) {
 		t.Fatalf("slot leaked: %+v %v", result, err)
 	} else {
 		checkRelay(*input.Gateway, result)
+	}
+}
+
+func TestReservationCancellationAndExpiry(t *testing.T) {
+	for _, reason := range []string{"expired", "cancelled"} {
+		t.Run(reason, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				c, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer c.CloseNow()
+				var in gateway.Reservation
+				if wsjson.Read(r.Context(), c, &in) != nil {
+					return
+				}
+				if reason == "cancelled" {
+					cancel()
+				} else {
+					time.Sleep(350 * time.Millisecond)
+				}
+				wsjson.Write(r.Context(), c, gateway.Event{State: "reserved"})
+			}))
+			defer srv.Close()
+			m := NewManager(time.Minute, Hooks{})
+			defer m.RegisterAgent("node", func(protocol.ControlMessage) error { t.Error("dispatched after invalidation"); return nil }, func() {})()
+			expiry := time.Now().Add(time.Minute)
+			if reason == "expired" {
+				expiry = time.Now().Add(200 * time.Millisecond)
+			}
+			res, err := m.Create(CreateInput{Setup: ctx, NodeID: "node", GrantUntil: expiry, Gateway: &Gateway{Origin: srv.URL, Key: "test"}, AuthenticatedAt: time.Now()})
+			if err == nil || res.CLITicket != "" {
+				t.Fatal("returned cancelled ticket")
+			}
+		})
 	}
 }

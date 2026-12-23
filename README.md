@@ -18,6 +18,7 @@ If registration is open, register with an email address, open the verification m
 
 - **Joining a team?** Give your username to the workspace owner. Once added, refresh the console, switch to the team's workspace, and open **Resources**. Search for a service name or port you recognize.
 - **Trying your own machine?** Use a Linux amd64 machine where you have sudo or root access. Open **Infrastructure → Connect server** and follow the instructions to install the Agent on that machine. Once it comes online and reports its first inventory, open **Resources**. For example, if PostgreSQL is listening on port 5432, search for `5432` and open the resource to see where it runs and how to connect.
+- **Connecting a Mac or Linux arm64 host?** See [Agent installation](en/docs/agent-install.md) for supported builds, login requirements and limits.
 
 [Hosted walkthrough](en/docs/hosted.md) · [Access resources from the console](en/docs/console.md) · [Full documentation](https://docs.noderivo.com/en/)
 

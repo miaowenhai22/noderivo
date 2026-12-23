@@ -11,6 +11,7 @@ const pages = [
   ['docs/console.md', '使用控制台', 'Use the console'],
   ['docs/quickstart.md', '自建快速开始', 'Local quickstart'],
   ['docs/self-hosting.md', '自建部署', 'Self-hosting'],
+  ['docs/agent-install.md', '安装 Agent', 'Install the Agent'],
   ['ARCHITECTURE.md', '系统架构', 'Architecture'],
   ['docs/faq.md', '常见问题', 'FAQ'],
   ['docs/troubleshooting.md', '故障排查', 'Troubleshooting'],

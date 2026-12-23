@@ -7,6 +7,8 @@ server_url=""
 tty_state=""
 temporary_directory=""
 transaction_started=""
+user_transaction=""
+was_loaded=""
 previous_agent_active=""
 previous_agent_enabled=""
 previous_upgrade_active=""
@@ -20,6 +22,21 @@ cleanup() {
   trap - EXIT HUP INT TERM
   if [ -n "$tty_state" ] && [ -r /dev/tty ]; then
     stty "$tty_state" </dev/tty 2>/dev/null || true
+  fi
+  if [ "$result" -ne 0 ] && [ -n "$user_transaction" ]; then
+    echo "Restoring previous user installation." >&2
+    for target in "$root/agent" "$root/server" "$root/token" "$root/run" "${plist:-}"; do
+      [ -n "$target" ] || continue
+      saved="$stage/backup/${target##*/}"
+      if [ -f "$saved" ]; then
+        mv -f "$saved" "$target" || { echo "Restore failed. Backup retained in $stage" >&2; temporary_directory=""; }
+      else
+        rm -f "$target" || true
+      fi
+    done
+    if [ -n "$was_loaded" ]; then
+      launchctl bootstrap "$domain" "$plist" || echo "Could not restart previous LaunchAgent." >&2
+    fi
   fi
   if [ "$result" -ne 0 ] && [ -n "$transaction_started" ]; then
     echo "Installation failed; restoring previous Agent files and systemd state." >&2
@@ -80,6 +97,128 @@ case "$server_url" in
   *) echo "Noderivo server URL must use HTTPS." >&2; exit 1 ;;
 esac
 
+# User session on macOS; no privileged helper or system-wide credentials.
+install_user_agent() {
+  umask 077
+  [ "$(id -u)" != 0 ] || { echo "Run as your login user without sudo." >&2; exit 1; }
+  case "$HOME" in /*) ;; *) echo "An absolute HOME is required." >&2; exit 1 ;; esac
+  plist=""
+  root="$HOME/.noderivo-agent"
+  mkdir -p "$root"
+  chmod 700 "$root"
+  temporary_directory="$(mktemp -d "$root/stage.XXXXXXXX")"
+  stage=$temporary_directory
+  artifact="noderivo-agent-$1-$2"
+  curl --proto '=https' -fsSL "$server_url/downloads/$artifact" -o "$stage/agent"
+  curl --proto '=https' -fsSL "$server_url/downloads/$artifact.sha256" -o "$stage/hash"
+  expected="$(awk 'NR==1 {print $1}' "$stage/hash")"
+  if [ "$1" = darwin ]; then
+    actual="$(/usr/bin/shasum -a 256 "$stage/agent" | awk '{print $1}')"
+    domain="gui/$(id -u)"
+    launchctl print "$domain" >/dev/null || { echo "Log into the Mac desktop first." >&2; exit 1; }
+  else
+    actual="$(sha256sum "$stage/agent" | awk '{print $1}')"
+  fi
+  [ -n "$actual" ] && [ "$actual" = "$expected" ] || { echo "Agent checksum mismatch." >&2; exit 1; }
+  chmod 700 "$stage/agent"
+  if [ "$1" = darwin ]; then
+    # Go signs arm64 at link time. Some Linux builders emit unsigned Intel
+    # binaries. Never replace an existing signature or sign before hashing.
+    if ! LC_ALL=C /usr/bin/codesign -d "$stage/agent" 2>"$stage/signature"; then
+      if [ "$2" != amd64 ] || ! grep -Fq ': code object is not signed at all' "$stage/signature"; then
+        echo "Cannot inspect Agent signature." >&2
+        exit 1
+      fi
+      /usr/bin/codesign --sign - --identifier com.noderivo.agent "$stage/agent"
+    fi
+    /usr/bin/codesign --verify --strict "$stage/agent"
+    case "$("$stage/agent" --version)" in
+      "noderivo-agent "?*) ;;
+      *) echo "Cannot run the downloaded Agent." >&2; exit 1 ;;
+    esac
+  fi
+  tty_state="$(stty -g </dev/tty)"
+  stty -echo </dev/tty
+  printf 'Paste the Agent Token from Noderivo: ' >/dev/tty
+  IFS= read -r agent_token </dev/tty
+  stty "$tty_state" </dev/tty
+  tty_state=""
+  printf '\n' >/dev/tty
+  [ "${#agent_token}" -ge 32 ] || { echo "Invalid Agent Token." >&2; exit 1; }
+  printf '%s\n' "$agent_token" > "$stage/token"
+  unset agent_token
+  printf '%s\n' "$server_url" > "$stage/server"
+  cat > "$stage/run" <<'RUNNER'
+#!/bin/sh
+set -eu
+umask 077
+cd "$HOME/.noderivo-agent"
+IFS= read -r NODERIVO_NODE_TOKEN < token
+IFS= read -r NODERIVO_SERVER_URL < server
+export NODERIVO_NODE_TOKEN NODERIVO_SERVER_URL
+export NODERIVO_STATE_DIR="$PWD/state"
+mkdir -p "$NODERIVO_STATE_DIR"
+exec ./agent
+RUNNER
+  chmod 700 "$stage/run"
+  if [ "$1" = darwin ]; then
+    label=com.noderivo.agent
+    plist="$HOME/Library/LaunchAgents/$label.plist"
+    mkdir -p "$HOME/Library/LaunchAgents"
+    cat > "$stage/job.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Label</key><string>com.noderivo.agent</string>
+<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>exec "$HOME/.noderivo-agent/run"</string></array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>ThrottleInterval</key><integer>15</integer>
+</dict></plist>
+PLIST
+    plutil -lint "$stage/job.plist" >/dev/null
+  fi
+  mkdir "$stage/backup"
+  for target in "$root/agent" "$root/server" "$root/token" "$root/run" "$plist"; do
+    [ -n "$target" ] || continue
+    [ ! -L "$target" ] && [ ! -d "$target" ] || exit 1
+    if [ -f "$target" ]; then cp -p "$target" "$stage/backup/"; fi
+  done
+  if [ "$1" = darwin ]; then
+    if launchctl print "$domain/$label" >/dev/null 2>&1; then
+      launchctl bootout "$domain/$label"
+      was_loaded=yes
+    fi
+  fi
+  user_transaction=yes
+  for file in agent server token run; do
+    mv -f "$stage/$file" "$root/$file"
+  done
+  if [ "$1" = darwin ]; then
+    mv -f "$stage/job.plist" "$plist"
+    launchctl bootstrap "$domain" "$plist"
+    user_transaction=""
+    echo "LaunchAgent installed for this user. Inspect with launchctl print $domain/$label"
+  else
+    user_transaction=""
+    echo "Installed. Run $root/run as this user or configure your service manager."
+  fi
+}
+
+case "$(uname -s):$(uname -m)" in
+  Darwin:x86_64|Darwin:arm64)
+    arch=amd64
+    if [ "$(uname -m)" = arm64 ] || [ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then arch=arm64; fi
+    install_user_agent darwin "$arch"
+    exit 0 ;;
+  Linux:aarch64|Linux:arm64) arch=arm64 ;;
+  Linux:x86_64|Linux:amd64) arch=amd64 ;;
+  *) echo "Supported Agent platforms: Linux and macOS, amd64 or arm64." >&2; exit 1 ;;
+esac
+if [ ! -d /run/systemd/system ]; then
+  install_user_agent linux "$arch"
+  exit 0
+fi
+
 # Check the privilege path before prompting for the Token.
 command -v id >/dev/null 2>&1 || { echo "Missing required command: id (Debian package: coreutils)." >&2; exit 1; }
 if [ "$(id -u)" -ne 0 ]; then
@@ -99,11 +238,7 @@ if [ "$(id -u)" -ne 0 ]; then
   exec sudo sh "$0" --server "$server_url"
 fi
 command -v uname >/dev/null 2>&1 || { echo "Missing required command: uname (Debian package: coreutils)." >&2; exit 1; }
-case "$(uname -s):$(uname -m)" in
-  Linux:x86_64|Linux:amd64) architecture="amd64" ;;
-  *) echo "This release currently supports Linux amd64 only." >&2; exit 1 ;;
-esac
-
+architecture=$arch
 missing=""
 for required in curl cat systemctl groupadd useradd usermod id getent sha256sum awk grep mktemp install cp rm stty uname; do
   if ! command -v "$required" >/dev/null 2>&1; then missing="$missing $required"; fi
@@ -123,9 +258,9 @@ systemctl --version >/dev/null 2>&1 || { echo "systemctl is unavailable." >&2; e
 [ -d /run/systemd/system ] || { echo "This host is not running systemd." >&2; exit 1; }
 [ -r /dev/tty ] || { echo "An interactive terminal is required to read the Agent Token." >&2; exit 1; }
 
-printf 'Paste the Agent Token from Noderivo: ' >/dev/tty
 tty_state="$(stty -g </dev/tty)"
 stty -echo </dev/tty
+printf 'Paste the Agent Token from Noderivo: ' >/dev/tty
 IFS= read -r agent_token </dev/tty
 stty "$tty_state" </dev/tty
 tty_state=""
@@ -136,8 +271,8 @@ temporary_directory="$(mktemp -d)"
 binary_name="noderivo-agent-linux-$architecture"
 updater_name="noderivo-agent-updater-linux-$architecture"
 for artifact in "$binary_name" "$updater_name"; do
-  curl -fsSL "$server_url/downloads/$artifact" -o "$temporary_directory/$artifact"
-  curl -fsSL "$server_url/downloads/$artifact.sha256" -o "$temporary_directory/$artifact.sha256"
+  curl --proto '=https' -fsSL "$server_url/downloads/$artifact" -o "$temporary_directory/$artifact"
+  curl --proto '=https' -fsSL "$server_url/downloads/$artifact.sha256" -o "$temporary_directory/$artifact.sha256"
   expected_hash="$(awk 'NR == 1 { print $1 }' "$temporary_directory/$artifact.sha256")"
   actual_hash="$(sha256sum "$temporary_directory/$artifact" | awk '{ print $1 }')"
   [ -n "$expected_hash" ] && [ "$expected_hash" = "$actual_hash" ] || { echo "$artifact checksum verification failed." >&2; exit 1; }
@@ -321,4 +456,6 @@ systemctl is-active --quiet noderivo-agent-netns.socket
 systemctl restart noderivo-agent.service
 systemctl is-active --quiet noderivo-agent.service
 transaction_started=""
+user_transaction=""
+was_loaded=""
 echo "Noderivo Agent installed with managed upgrades and started. Return to the browser to confirm the connection."

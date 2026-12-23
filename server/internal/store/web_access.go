@@ -83,11 +83,7 @@ func (s *Postgres) ConfirmHTTPProfile(ctx context.Context, resourceID, serviceID
 		RETURNING `+httpProfileColumns, resourceID, serviceID, userID))
 }
 
-// GetApprovedHTTPProfile fails closed when discovery or ownership no longer
-// matches the confirmation. The caller must additionally validate live Docker
-// runtime evidence and Agent availability immediately before dialing.
-func (s *Postgres) GetApprovedHTTPProfile(ctx context.Context, resourceID string) (HTTPProfile, domain.Service, error) {
-	p, err := scanHTTPProfile(s.pool.QueryRow(ctx, `SELECT `+httpProfileColumns+` FROM resource_http_profiles p
+const approvedHTTPJoins = ` FROM resource_http_profiles p
 		JOIN components c ON c.id=p.resource_id AND c.workspace_id=p.workspace_id
 		JOIN component_capabilities cc ON cc.component_id=c.id AND cc.type='tcp' AND cc.status<>'UNAVAILABLE'
 		JOIN component_placements cp ON cp.id=p.placement_id AND cp.component_id=c.id AND cp.legacy_service_id=p.service_id
@@ -99,7 +95,57 @@ func (s *Postgres) GetApprovedHTTPProfile(ctx context.Context, resourceID string
 			AND cp.target_type='tcp' AND cp.source='discovery' AND cp.status IN ('RUNNING','UNKNOWN')
 			AND (cp.runtime_type='docker' OR (cp.runtime_type='systemd' AND cp.runtime_ref ~ '^socket:[0-9]+$' AND cp.endpoint_type='host' AND cp.endpoint_host IN ('127.0.0.1','::1')))
 			AND cp.endpoint_type=p.confirmed_endpoint_type AND cp.endpoint_port=p.confirmed_port
-			AND (cp.endpoint_type <> 'host' OR cp.endpoint_host=p.confirmed_host)`, resourceID))
+			AND (cp.endpoint_type <> 'host' OR cp.endpoint_host=p.confirmed_host)`
+
+// WebAccessTarget contains only the current authorization and routing facts.
+// It is used within one request and never cached across authorizations.
+type WebAccessTarget struct {
+	ProfileRevision int64
+	Policy          AccessPolicy
+	Service         domain.Service
+	GatewayOrigin   string
+}
+
+// GetWebAccessTarget reads the approved placement, policy and node override
+// from the same workspace-scoped snapshot. The separate session lookup still
+// verifies the current login and membership before we reach this query.
+func (s *Postgres) GetWebAccessTarget(ctx context.Context, resourceID string) (WebAccessTarget, error) {
+	var out WebAccessTarget
+	svc := &out.Service
+	policy := &out.Policy
+	var version string
+	var capable, fresh bool
+	err := s.pool.readOne(ctx, `SELECT p.revision,c.id::text,c.workspace_id::text,c.access_policy,c.access_policy_revision,
+		cp.legacy_service_id::text,cp.node_id::text,cp.target_type,cp.status,cp.runtime_type,cp.runtime_ref,
+		cp.endpoint_type,cp.endpoint_host,cp.endpoint_port,cp.internal_port,
+		coalesce(n.agent_version,''),n.gateway_capable,coalesce(c.last_discovered_at > now()-interval '15 minutes',false),
+		coalesce(nullif(n.gateway_origin,''),w.gateway_origin)`+approvedHTTPJoins, resourceID).Scan(
+		&out.ProfileRevision, &policy.ResourceID, &policy.WorkspaceID, &policy.Level, &policy.Revision,
+		&svc.ID, &svc.NodeID, &svc.Type, &svc.Status, &svc.RuntimeType, &svc.RuntimeRef,
+		&svc.EndpointType, &svc.EndpointHost, &svc.EndpointPort, &svc.InternalPort,
+		&version, &capable, &fresh, &out.GatewayOrigin)
+	if err != nil {
+		return WebAccessTarget{}, notFound(err)
+	}
+	if svc.RuntimeType == "systemd" {
+		svc.Source = "host"
+		if !validHostSocket(svc.Status == "RUNNING" && fresh, capable, version) {
+			return WebAccessTarget{}, ErrNotFound
+		}
+	} else {
+		svc.Source = "docker"
+		if err := s.ValidateDockerTunnelTarget(ctx, *svc); err != nil {
+			return WebAccessTarget{}, err
+		}
+	}
+	return out, nil
+}
+
+// GetApprovedHTTPProfile fails closed when discovery or ownership no longer
+// matches the confirmation. The caller must additionally validate live Docker
+// runtime evidence and Agent availability immediately before dialing.
+func (s *Postgres) GetApprovedHTTPProfile(ctx context.Context, resourceID string) (HTTPProfile, domain.Service, error) {
+	p, err := scanHTTPProfile(s.pool.QueryRow(ctx, `SELECT `+httpProfileColumns+approvedHTTPJoins, resourceID))
 	if err != nil {
 		return HTTPProfile{}, domain.Service{}, err
 	}

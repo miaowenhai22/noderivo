@@ -341,7 +341,7 @@ const nodeQuery = ref('')
 const nodeFilter = ref('all')
 const form = reactive<NodeInput>({ name: '', ip_address: null, provider: null, region: null, environment: null, purpose: null, owner: null, criticality: 'NORMAL', protection_mode: 'AUTO', manual_roles: [], role_overrides: {} })
 const serverURL = window.location.origin
-const installCommand = computed(() => `curl -fsSL ${serverURL}/install-agent.sh -o /tmp/install-agent.sh && sh /tmp/install-agent.sh --server ${serverURL}`)
+const installCommand = computed(() => `(file=$(mktemp) || exit 1; trap 'rm -f "$file"' EXIT; curl --proto '=https' -fsSL '${serverURL}/install-agent.sh' -o "$file" && sh "$file" --server '${serverURL}')`)
 const setupNode = computed(() => nodes.value.find((node) => node.id === setupNodeID.value) || null)
 const filteredNodes = computed(() => nodes.value.filter((node) => {
   const query = nodeQuery.value.trim().toLowerCase()
@@ -2194,7 +2194,7 @@ onUnmounted(() => { window.removeEventListener('noderivo:unauthorized', onUnauth
 
       <div v-else-if="onboardingStep === 'install'" data-testid="install-agent-step">
         <p class="eyebrow">{{ t('安装 Agent') }}</p><h2 id="onboarding-title">{{ t('在 {0} 上安装 Agent', tokenNodeName) }}</h2>
-        <p class="muted">{{ t('在目标服务器终端运行下面的命令。普通用户如有 sudo 权限，系统会先提示输入管理员密码；随后按提示粘贴 Agent Token。') }}</p>
+        <p class="muted">{{ t('在目标机器上运行命令，按提示粘贴 Agent Token。macOS 请用已登录的普通用户，无需 sudo。Linux 使用 systemd 时需要管理员权限。') }}</p>
         <div class="secret-block"><div><span>{{ t('一次性显示的 Agent Token') }}</span><button class="link" data-testid="copy-token" @click="copyToken">{{ tokenCopied ? t('已复制 ✓') : t('复制 Token') }}</button></div><code>{{ revealedToken }}</code></div>
         <div class="command-block"><div><span>{{ t('安装命令') }}</span><button class="link" data-testid="copy-install-command" @click="copyInstallCommand">{{ commandCopied ? t('已复制 ✓') : t('复制命令') }}</button></div><code>{{ installCommand }}</code></div>
         <ol class="install-notes"><li>{{ t('在目标服务器终端运行安装命令') }}</li><li>{{ t('出现提示后粘贴上面的 Token') }}</li><li>{{ t('安装完成后返回这里等待连接') }}</li></ol>

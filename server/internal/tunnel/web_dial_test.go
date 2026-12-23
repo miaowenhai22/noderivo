@@ -150,3 +150,25 @@ func TestWebDialCancellationAndAuditActivationFailure(t *testing.T) {
 		t.Fatalf("failed audit retained capacity: %d", m.webActive)
 	}
 }
+
+func TestWebTunnelHint(t *testing.T) {
+	m := NewManager(time.Minute, Hooks{})
+	commands := make(chan protocol.ControlMessage, 2)
+	defer m.RegisterAgent("node", func(msg protocol.ControlMessage) error {
+		if msg.Type == protocol.ControlOpenTunnel {
+			commands <- msg
+		}
+		return nil
+	}, func() {})()
+	for _, resource := range []string{"", "browser"} {
+		in := webInput("user", resource)
+		result, err := m.Create(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cmd := <-commands; cmd.WebTunnel != (resource != "") {
+			t.Fatalf("wrong web flag for resource %q", resource)
+		}
+		m.Close(result.SessionID, "client_closed")
+	}
+}

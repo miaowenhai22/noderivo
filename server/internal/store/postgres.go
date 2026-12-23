@@ -29,7 +29,7 @@ func (s *Postgres) CreateSession(ctx context.Context, sessionHash, csrfHash, use
 
 func (s *Postgres) GetSession(ctx context.Context, hash string) (domain.Session, error) {
 	var out domain.Session
-	err := s.pool.QueryRow(ctx, `SELECT s.session_hash,s.csrf_hash,s.expires_at,s.authenticated_at,s.step_up_at,s.step_up_factor,u.id::text,u.username,u.role,u.status,
+	err := s.pool.readOne(ctx, `SELECT s.session_hash,s.csrf_hash,s.expires_at,s.authenticated_at,s.step_up_at,s.step_up_factor,u.id::text,u.username,u.role,u.status,
 		coalesce(w.id::text,''),CASE WHEN w.owner_user_id=u.id THEN 'owner' WHEN w.id IS NOT NULL THEN 'member' ELSE '' END,u.created_at,u.updated_at
 		FROM admin_sessions s JOIN users u ON u.id=s.user_id AND u.status='active'
 		LEFT JOIN LATERAL noderivo_user_workspace(u.id,s.active_workspace_id) w ON true
@@ -373,7 +373,7 @@ func (s *Postgres) ValidateDockerTunnelTarget(ctx context.Context, service domai
 			FROM component_placements p JOIN components c ON c.id=p.component_id JOIN nodes n ON n.id=p.node_id
 			WHERE p.legacy_service_id=$1 AND p.node_id=$2 AND p.runtime_type='systemd'
 			AND p.runtime_ref ~ '^socket:[0-9]+$' AND p.endpoint_type='host' AND p.endpoint_host IN ('127.0.0.1','::1')`, service.ID, service.NodeID).Scan(&version, &gatewayCapable, &fresh)
-		if err != nil || !fresh || (!gatewayCapable && !hostSocketAgentVersion(version)) {
+		if err != nil || !validHostSocket(fresh, gatewayCapable, version) {
 			return ErrNotFound
 		}
 		return nil
@@ -413,6 +413,10 @@ func (s *Postgres) ValidateDockerTunnelTarget(ctx context.Context, service domai
 		}
 	}
 	return nil
+}
+
+func validHostSocket(fresh, capable bool, version string) bool {
+	return fresh && (capable || hostSocketAgentVersion(version))
 }
 
 func hostSocketAgentVersion(value string) bool {

@@ -264,6 +264,9 @@ type ServiceEndpoint struct {
 }
 
 type ControlMessage struct {
+	// Optional OPEN_TUNNEL hint for Agent TCP acknowledgements only.
+	StreamFIN       bool             `json:"stream_fin,omitempty"`
+	WebTunnel       bool             `json:"web_tunnel,omitempty"`
 	GatewayOrigin   string           `json:"gateway_origin,omitempty"`
 	Type            string           `json:"type"`
 	ProtocolVersion int              `json:"protocol_version"`

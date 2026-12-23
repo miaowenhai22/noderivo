@@ -63,3 +63,10 @@ func (s *Postgres) RenameWorkspace(ctx context.Context, workspace, owner, name s
 	}
 	return err
 }
+
+// GatewayWorkspace resolves only the authenticated Agent's own node.
+func (s *Postgres) GatewayWorkspace(ctx context.Context, node string) (string, error) {
+	var workspace string
+	err := s.pool.QueryRow(ctx, "SELECT workspace_id::text FROM nodes WHERE id=$1", node).Scan(&workspace)
+	return workspace, notFound(err)
+}

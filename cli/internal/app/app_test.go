@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +63,54 @@ func TestResourcesPrintsUnifiedIdentityLocationAndStatus(t *testing.T) {
 	for _, want := range []string{"NAME", "LOCATION", "示例服务器", "node-a", "exampleapp", "online"} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("resources output %q does not contain %q", output.String(), want)
+		}
+	}
+}
+
+func TestHelp(t *testing.T) {
+	for _, args := range [][]string{nil, {"help"}, {"-h"}, {"--help"}} {
+		var out, stderr bytes.Buffer
+		a := App{Out: &out, Err: &stderr}
+		if err := a.Run(args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if stderr.Len() != 0 || !strings.HasPrefix(out.String(), "Usage: noderivo") || !strings.Contains(out.String(), "login [server]") {
+			t.Fatalf("%v: stdout %q, stderr %q", args, out.String(), stderr.String())
+		}
+	}
+}
+
+func TestInvalidCommandsStillFail(t *testing.T) {
+	for _, args := range [][]string{{"unknown"}, {"help", "extra"}, {"login", "one", "two"}, {"connect"}} {
+		var out bytes.Buffer
+		if err := (&App{Out: &out}).Run(args); err == nil || out.Len() != 0 {
+			t.Errorf("%v: err %v, stdout %q", args, err, out.String())
+		}
+	}
+}
+
+func TestLoginNextSteps(t *testing.T) {
+	dir := t.TempDir()
+	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(key, dir)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/cli/login" {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"username":"tester","token":"test-token","expires_at":"2030-01-01T00:00:00Z"}`))
+	}))
+	defer server.Close()
+	var out bytes.Buffer
+	a := App{In: strings.NewReader("tester\npassword\n"), Out: &out}
+	if err := a.Run([]string{"login", server.URL}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Logged in to " + server.URL, "noderivo whoami", "noderivo resources"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in %q", want, out.String())
 		}
 	}
 }

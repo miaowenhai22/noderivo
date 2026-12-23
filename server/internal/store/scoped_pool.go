@@ -18,19 +18,46 @@ func WithWorkspace(ctx context.Context, workspaceID string) context.Context {
 
 type scopedPool struct{ raw *pgxpool.Pool }
 
+func scopeValues(ctx context.Context) (string, string) {
+	workspaceID, _ := ctx.Value(workspaceContextKey{}).(string)
+	if workspaceID == "" {
+		return "", "true"
+	}
+	return workspaceID, "false"
+}
+
+// readOne is for read-only lookups by unique key. SendBatch executes both
+// statements in one implicit transaction, so the scope and generic plan mode
+// are local to this lookup. Do not use for writes: Scan can fail after commit.
+func (p scopedPool) readOne(ctx context.Context, query string, args ...any) pgx.Row {
+	workspaceID, system := scopeValues(ctx)
+	batch := new(pgx.Batch)
+	batch.Queue(`SELECT set_config('noderivo.workspace_id',$1,true),
+        set_config('noderivo.system',$2,true),set_config('plan_cache_mode','force_generic_plan',true)`, workspaceID, system)
+	batch.Queue(query, args...)
+	return batchRow{p.raw.SendBatch(ctx, batch)}
+}
+
+type batchRow struct{ results pgx.BatchResults }
+
+func (r batchRow) Scan(dest ...any) error {
+	_, err := r.results.Exec()
+	if err == nil {
+		err = r.results.QueryRow().Scan(dest...)
+	}
+	closeErr := r.results.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
+}
+
 func (p scopedPool) Begin(ctx context.Context) (pgx.Tx, error) {
 	tx, err := p.raw.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	workspaceID, scoped := ctx.Value(workspaceContextKey{}).(string)
-	if !scoped || workspaceID == "" {
-		workspaceID = ""
-	}
-	system := "false"
-	if workspaceID == "" {
-		system = "true"
-	}
+	workspaceID, system := scopeValues(ctx)
 	if _, err := tx.Exec(ctx, `SELECT set_config('noderivo.workspace_id',$1,true),set_config('noderivo.system',$2,true)`, workspaceID, system); err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, err

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -15,9 +16,10 @@ const RelayPath = "/api/v1/gateway/relay"
 const ControlPath = "/api/v1/gateway/sessions"
 
 type Reservation struct {
-	Session    string `json:"session"`
-	ClientHash string `json:"client_hash"`
-	AgentHash  string `json:"agent_hash"`
+	Binding    *Binding `json:"binding,omitempty"`
+	Session    string   `json:"session"`
+	ClientHash string   `json:"client_hash"`
+	AgentHash  string   `json:"agent_hash"`
 }
 
 type Event struct {
@@ -52,7 +54,9 @@ func Dial(ctx context.Context, address, ticket string) (*websocket.Conn, error) 
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+ticket)
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	conn, resp, err := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPClient: client, HTTPHeader: header})
+	dial, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	conn, resp, err := websocket.Dial(dial, address, &websocket.DialOptions{HTTPClient: client, HTTPHeader: header})
 	if err != nil && resp != nil && resp.Body != nil {
 		resp.Body.Close()
 	}

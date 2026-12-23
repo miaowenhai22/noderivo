@@ -9,11 +9,17 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
+
+	"github.com/miaonex/noderivo/internal/gateway"
 )
 
+type gatewayChoiceKey struct{}
 type Client struct {
+	gatewayMode string
+	selector    gateway.Selector
 	server      string
 	token       string
 	workspaceID string
@@ -162,6 +168,8 @@ type ConnectPlan struct {
 }
 
 type TunnelSession struct {
+	chosen        string
+	StreamFIN     bool   `json:"stream_fin"`
 	GatewayOrigin string `json:"gateway_origin,omitempty"`
 	SessionID     string `json:"session_id"`
 	RelayURL      string `json:"relay_url"`
@@ -290,10 +298,36 @@ func (c *Client) CreateTunnelSessionWithGrant(ctx context.Context, serviceID str
 		input["device_nonce"] = grant.Nonce
 		input["device_signature"] = grant.Signature
 	}
-	err := c.request(ctx, http.MethodPost, "/api/tunnel-sessions", input, &out, true)
+	mode := c.gatewayMode
+	if mode == "" {
+		mode = os.Getenv("NODERIVO_CLI_GATEWAY")
+	}
+	if mode == "" {
+		mode = "auto"
+	}
+	var list []gateway.Candidate
+	if err := c.discover(ctx, serviceID, &list); err != nil {
+		if mode == "auto" && errors.Is(err, errLegacyGateway) {
+			list = []gateway.Candidate{}
+		} else {
+			return out, err
+		}
+	}
+	choice, err := c.selector.Pick(ctx, mode, list)
+	if err != nil {
+		return out, err
+	}
+	ctx = context.WithValue(ctx, gatewayChoiceKey{}, choice)
+	err = c.request(ctx, http.MethodPost, "/api/tunnel-sessions", input, &out, true)
+	out.chosen = choice
 	return out, err
 }
 
+var errLegacyGateway = errors.New("gateway selection unsupported")
+
+func (c *Client) discover(ctx context.Context, serviceID string, list *[]gateway.Candidate) error {
+	return c.request(ctx, http.MethodGet, "/api/v1/cli/gateways?service_id="+url.QueryEscape(serviceID), nil, list, true)
+}
 func (c *Client) TunnelSessionStatus(ctx context.Context, sessionID string) (TunnelSession, error) {
 	var out TunnelSession
 	err := c.request(ctx, http.MethodGet, "/api/tunnel-sessions/"+url.PathEscape(sessionID), nil, &out, true)
@@ -362,6 +396,12 @@ func (c *Client) request(ctx context.Context, method, path string, body, out any
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if authenticated {
+		if path == "/api/tunnel-sessions" {
+			if id, ok := ctx.Value(gatewayChoiceKey{}).(string); ok {
+				req.Header.Set("X-Noderivo-Gateway", id)
+			}
+			req.Header.Set("X-Noderivo-Stream", "fin/1")
+		}
 		req.Header.Set("Authorization", "Bearer "+c.token)
 		if c.workspaceID != "" && path != "/api/v1/cli/workspaces" {
 			req.Header.Set("X-Noderivo-Workspace", c.workspaceID)
@@ -373,6 +413,9 @@ func (c *Client) request(ctx context.Context, method, path string, body, out any
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		if strings.HasPrefix(path, "/api/v1/cli/gateways?") && (response.StatusCode == 404 || response.StatusCode == 405) {
+			return errLegacyGateway
+		}
 		var apiError struct {
 			Error struct {
 				Code    string `json:"code"`

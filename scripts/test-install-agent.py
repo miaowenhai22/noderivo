@@ -19,10 +19,10 @@ def fixture(root):
     fake.mkdir()
     for name in ("usr/local/bin", "usr/local/libexec", "etc/systemd/system", "var/lib/noderivo-agent", "run/systemd/system"):
         (root / name).mkdir(parents=True)
-    script = SOURCE.read_text()
+    script = SOURCE.read_text().replace('PATH="/usr/local/sbin:/usr/sbin:/sbin:$PATH"', 'PATH="$PATH"')
     for path in ("/usr/local/bin", "/usr/local/libexec", "/etc/systemd/system", "/etc/noderivo-agent.env", "/var/lib/noderivo-agent", "/run/systemd/system"):
         script = script.replace(path, str(root) + path)
-    start = script.index("printf 'Paste the Agent Token")
+    start = script.rindex('tty_state="$(stty -g')
     end = script.index('temporary_directory="$(mktemp -d)"', start)
     script = script[:start] + f'agent_token="{TOKEN}"\n\n' + script[end:]
     installer = root / "install.sh"
@@ -33,7 +33,7 @@ if [ "$1" = -v ]; then exit 0; fi
 FAKE_NONROOT=0 "$@"
 """)
     executable(fake / "uname", 'if [ "$1" = -s ]; then echo Linux; else echo x86_64; fi\n')
-    executable(fake / "curl", '''for arg do case "$arg" in *noderivo-agent-linux-amd64.sha256|*noderivo-agent-updater-linux-amd64.sha256) data="abc  artifact";; *) data=agent-binary;; esac; done
+    executable(fake / "curl", '''for arg do case "$arg" in *noderivo-agent-linux-*.sha256|*noderivo-agent-updater-linux-*.sha256) data="abc  artifact";; *) data=agent-binary;; esac; done
 while [ "$#" -gt 0 ]; do if [ "$1" = -o ]; then shift; output=$1; fi; shift; done
 printf '%s\\n' "$data" > "$output"
 ''')
@@ -77,7 +77,7 @@ if [ "${directory:-}" = yes ]; then mkdir -p "$source" "${target:-$source}"; els
 esac
 ''')
     env = os.environ.copy()
-    env.update(TEST_ROOT=str(root), PATH=str(fake) + ":" + env["PATH"])
+    env.update(HOME=str(root), TEST_ROOT=str(root), PATH=str(fake) + ":" + env["PATH"])
     return installer, fake, env
 
 
@@ -88,10 +88,11 @@ def run(installer, env):
 with tempfile.TemporaryDirectory(prefix="noderivo-install-test-") as directory:
     root = pathlib.Path(directory)
     installer, fake, env = fixture(root)
-    (fake / "groupadd").rename(fake / "groupadd.hidden")
+    original = installer.read_text()
+    installer.write_text(original.replace("systemctl groupadd", "systemctl missing_groupadd"))
     missing = run(installer, env)
     assert missing.returncode and "groupadd" in missing.stderr and not (root / "user").exists(), missing.stderr
-    (fake / "groupadd.hidden").rename(fake / "groupadd")
+    installer.write_text(original)
     first = run(installer, env)
     assert first.returncode == 0 and (root / "active-agent").exists() and (root / "active-netns").exists(), first.stderr
     configuration = root / "etc/noderivo-agent.env"
@@ -145,3 +146,89 @@ with tempfile.TemporaryDirectory(prefix="noderivo-install-sudo-") as directory:
     elevated = run(installer, env)
     assert elevated.returncode == 0 and (root / "active-agent").exists(), elevated.stderr
     print("PASS: ordinary user sudo denial and prompted elevation path")
+
+
+def test_user_install(system, arch):
+    import hashlib
+    import plistlib
+    with tempfile.TemporaryDirectory(prefix="noderivo-user-") as directory:
+        root = pathlib.Path(directory)
+        installer, fake, env = fixture(root)
+        (root / "run/systemd/system").rmdir()
+        script = installer.read_text()
+        start = script.index('tty_state="$(stty -g')
+        end = script.index('[ "${#agent_token}"', start)
+        script = script[:start] + f'agent_token="{TOKEN}"\n  ' + script[end:]
+        # Never use a real launchd domain or depend on the build host's CPU.
+        script = script.replace("/usr/bin/codesign", "fake-codesign")
+        script = script.replace('"$stage/agent" --version', 'echo noderivo-agent test')
+        executable(fake / "fake-codesign", """case "$1" in
+  -d) echo "agent: code object is not signed at all" >&2; [ "$CPU" = arm64 ];;
+  --sign) touch "$HOME/signed";;
+  --verify) [ -z "$FAIL_VERIFY" ];;
+esac
+""")
+        env["CPU"] = arch
+        script = script.replace("/usr/sbin/sysctl", "false").replace("launchctl ", "fake-launchctl ")
+        installer.write_text(script)
+        env.update(FAKE_NONROOT="1", HASH=hashlib.sha256(b"agent").hexdigest())
+        executable(fake / "uname", f'if [ "$1" = -s ]; then echo {system}; else echo {arch}; fi\n')
+        executable(fake / "curl", """for arg do
+  case "$arg" in
+    */downloads/*.sha256) data=$HASH;;
+    */downloads/*) echo "$arg" >> "$HOME/downloads"; data=agent;;
+  esac
+done
+printf %s "$data" > "$arg"
+""")
+        executable(fake / "sha256sum", 'echo "$HASH"\n')
+        executable(fake / "fake-launchctl", """case "$1" in
+  print) case "$2" in */com.noderivo.agent) test -e "$HOME/loaded";; *) exit 0;; esac;;
+  bootout) rm "$HOME/loaded";;
+  bootstrap) if [ -e "$HOME/fail" ]; then rm "$HOME/fail"; exit 1; fi; touch "$HOME/loaded";;
+esac
+""")
+        if not pathlib.Path("/usr/bin/shasum").exists():
+            installer.write_text(script.replace("/usr/bin/shasum", "sha256sum"))
+        executable(fake / "plutil", 'exit 0\n')
+        result = run(installer, env)
+        assert result.returncode == 0 and TOKEN not in result.stdout + result.stderr, result.stderr
+        base = root / ".noderivo-agent"
+        assert (base / "token").stat().st_mode & 0o777 == 0o600
+        assert (base / "run").stat().st_mode & 0o777 == 0o700
+        cpu = "amd64" if arch == "x86_64" else "arm64"
+        assert (root / "downloads").read_text().strip().endswith(f"/noderivo-agent-{system.lower()}-{cpu}")
+        if system == "Darwin":
+            plist = root / "Library/LaunchAgents/com.noderivo.agent.plist"
+            job = plistlib.loads(plist.read_bytes())
+            assert job["Label"] == "com.noderivo.agent" and TOKEN not in plist.read_text()
+            (base / "token").write_text("previous")
+            assert (root / "signed").exists() == (arch == "x86_64")
+            assert run(installer, dict(env, FAIL_VERIFY="yes")).returncode
+            assert (base / "token").read_text() == "previous"
+            (root / "fail").touch()
+            assert run(installer, env).returncode and (root / "loaded").exists()
+            assert (base / "token").read_text() == "previous"
+        failed = run(installer, dict(env, HASH=""))
+        assert failed.returncode and "checksum mismatch" in failed.stderr
+        assert not list(base.glob("stage.*"))
+        print("PASS: user installation", system, arch)
+
+
+for system in ("Darwin", "Linux"):
+    for cpu in ("x86_64", "arm64"):
+        test_user_install(system, cpu)
+
+with tempfile.TemporaryDirectory(prefix="noderivo-systemd-arm64-") as directory:
+    root = pathlib.Path(directory)
+    installer, fake, env = fixture(root)
+    executable(fake / "uname", 'if [ "$1" = -s ]; then echo Linux; else echo aarch64; fi\n')
+    curl = fake / "curl"
+    curl.write_text(curl.read_text().replace("for arg do", 'echo "$@" >> "$TEST_ROOT/requests"\nfor arg do'))
+    result = run(installer, env)
+    assert result.returncode == 0 and (root / "active-agent").exists(), result.stderr
+    requests = (root / "requests").read_text()
+    assert "amd64" not in requests
+    for prefix in ("noderivo-agent", "noderivo-agent-updater"):
+        assert f"/downloads/{prefix}-linux-arm64.sha256" in requests
+    print("PASS: systemd arm64 Agent and updater selection")

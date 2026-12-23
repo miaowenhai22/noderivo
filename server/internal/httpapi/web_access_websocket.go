@@ -63,10 +63,12 @@ func (a *API) proxyAccessWebSocket(w http.ResponseWriter, r *http.Request, s *ac
 			_ = response.Body.Close()
 		}
 		if errors.Is(err, serverTunnel.ErrOfficialQuota) {
+			a.logWebLimit(webDialFailureReason(err), true)
 			http.Error(w, "当前空间已达到官方网关会话额度", 429)
 			return
 		}
 		if errors.Is(err, serverTunnel.ErrWebLimit) || errors.Is(err, serverTunnel.ErrWebRateLimit) {
+			a.logWebLimit(webDialFailureReason(err), true)
 			http.Error(w, "web transport busy", http.StatusTooManyRequests)
 			return
 		}

@@ -89,6 +89,39 @@ async function handover(action: 'offer' | 'accept' | 'cancel') {
   } catch (e) { membersError.value = message(e) }
   finally { memberSaving.value = false }
 }
+const priorityEditor = ref('')
+function selectionLabel(reason?: string) {
+  if (reason === 'stable') return t('保持已有选择')
+  if (reason === 'manual_order') return t('手动或主备顺序')
+  return t('自动评分')
+}
+const policyEditor = ref('')
+const policy = ref({ weight: 100, capacity: 1024, automatic: true, maintenance: false })
+async function changePolicy(id: string) {
+  if (!settings.value?.mesh?.manage || gatewaySaving.value) return
+  gatewaySaving.value = true
+  gatewayError.value = gatewayNotice.value = ''
+  try {
+    await api.gatewayPolicy(id, policy.value)
+    policyEditor.value = ''
+    await loadSettings()
+    gatewayNotice.value = t('调度策略已更新')
+  } catch (e) { gatewayError.value = message(e) }
+  finally { gatewaySaving.value = false }
+}
+const priority = ref(0)
+async function changePriority(id: string) {
+  if (!settings.value?.mesh?.manage || gatewaySaving.value || !Number.isInteger(priority.value)) return
+  gatewaySaving.value = true
+  gatewayError.value = gatewayNotice.value = ''
+  try {
+    await api.gatewayPriority(id, priority.value)
+    priorityEditor.value = ''
+    await loadSettings()
+    gatewayNotice.value = t('优先级已更新')
+  } catch (e) { gatewayError.value = message(e) }
+  finally { gatewaySaving.value = false }
+}
 async function loadSettings() {
   gatewayError.value = ''
   try { settings.value = await api.workspaceSettings(props.workspace.id) }
@@ -179,11 +212,55 @@ onMounted(() => { void loadMembers(); void loadSettings() })
     </p>
   </section>
   <section v-else class="card settings-card ws-panel">
-    <h2>{{ t('接入网关') }}</h2><p class="muted">{{ t('浏览器和 CLI 按目标机器选择网关。修改后对新连接生效。') }}</p>
+    <h2>{{ t('接入网关') }}</h2><p class="muted">{{ settings?.mesh ? t('未指定网关时允许自动选择。指定后限制 Agent 接入节点，浏览器入口由域名解析决定。') : t('浏览器和 CLI 按目标机器选择网关。修改后对新连接生效。') }}</p>
     <p v-if="gatewayError" class="error" role="alert">{{ displayMessage(gatewayError) }} <button v-if="!settings" class="link" @click="loadSettings">{{ t('重试') }}</button></p>
     <p v-if="gatewayNotice" role="status">{{ displayMessage(gatewayNotice) }}</p>
     <p v-if="!settings && !gatewayError" role="status">{{ t('正在读取网关设置…') }}</p>
     <template v-if="settings">
+      <template v-if="settings.mesh">
+        <div class="ws-row">
+          <h3>{{ t('网关状态') }}</h3>
+          <button class="link" @click="loadSettings">{{ t('刷新状态') }}</button>
+        </div>
+        <p class="muted">{{ t('探测仅表示节点可达，资源访问仍需授权。') }}</p>
+        <small v-if="settings.mesh.manage">{{ settings.mesh.persistent ? t('调度策略已启用持久化') : t('调度策略将在 Controller 重启后重置') }}</small>
+        <div v-for="g in settings.mesh.gateways" :key="g.id" class="ws-entry mesh-gateway">
+          <div class="ws-row">
+            <div><strong>{{ g.id }} · {{ g.region }}</strong><small>{{ g.origin }} · {{ [g.ingress && 'Ingress',g.agent && 'Agent'].filter(Boolean).join(' + ') }}</small></div>
+            <span :class="{error: !g.online, reachable: g.online}">{{ g.online ? t('在线') : t('已配置，状态探测失败') }}</span>
+          </div>
+          <small v-if="g.diagnostic">{{ g.diagnostic === 'identity_mismatch' ? t('核对节点 ID 与协议版本') : g.diagnostic === 'stats_rejected' ? t('核对认证与状态接口') : t('检查入口地址、证书和超时') }}</small>
+          <small v-for="(ok,id) in g.peers" :key="id">Peer → {{ id }} · {{ ok ? t('可连接') : t('不可达或未配置') }} {{ ok && g.peer_ms?.[id] ? g.peer_ms[id] + ' ms' : '' }} {{ g.addresses?.[id] }}</small>
+          <small>{{ g.maintenance ? t('维护中') : g.automatic ? t('参与自动选择') : t('仅手动选择') }} · {{ t('负载') }} {{ g.load }}% · {{ t('容量') }} {{ g.capacity }} · {{ t('权重') }} {{ g.weight }}</small>
+          <button v-if="settings.mesh.manage && policyEditor !== g.id" class="link" @click="policyEditor = g.id; priorityEditor = ''; policy = { weight: g.weight, capacity: g.capacity, automatic: g.automatic, maintenance: g.maintenance }">{{ t('调度策略') }}</button>
+          <form v-if="settings.mesh.manage && policyEditor === g.id" class="ws-form" @submit.prevent="changePolicy(g.id)">
+            <label>{{ t('权重') }}<input v-model.number="policy.weight" type="number" min="1" max="1000" required /></label>
+            <label>{{ t('容量') }}<input v-model.number="policy.capacity" type="number" min="1" max="1000000" required /></label>
+            <label><input v-model="policy.automatic" type="checkbox" />{{ t('参与自动选择') }}</label>
+            <label><input v-model="policy.maintenance" type="checkbox" />{{ t('维护期间拒绝新隧道，保留已有连接') }}</label>
+            <button :disabled="gatewaySaving">{{ t('应用策略') }}</button>
+            <button type="button" class="link" @click="policyEditor = ''">{{ t('取消') }}</button>
+          </form>
+          <div class="ws-row mesh-priority">
+            <small>{{ t('自动选择优先级') }} · {{ g.priority }}</small>
+            <button v-if="settings.mesh.manage && priorityEditor !== g.id" class="link" @click="policyEditor = ''; priorityEditor = g.id; priority = g.priority">{{ t('调整优先级') }}</button>
+          </div>
+          <form v-if="settings.mesh.manage && priorityEditor === g.id" class="ws-form" @submit.prevent="changePriority(g.id)">
+            <label>{{ t('数值越小越优先，对所有可选此节点的空间生效。') }}<input v-model.number="priority" type="number" min="0" max="1000" required /></label>
+            <button :disabled="gatewaySaving || g.priority === priority">{{ t('应用优先级') }}</button>
+            <button type="button" class="link" @click="priorityEditor = ''">{{ t('取消') }}</button>
+          </form>
+        </div>
+        <details v-if="settings.mesh.changes?.length">
+          <summary>{{ t('Agent 接入记录') }}</summary>
+          <p v-for="c in settings.mesh.changes" :key="c.node + c.since">{{ new Date(c.since).toLocaleString() }} · {{ nodes.find(n => n.id === c.node)?.name }} → {{ c.gateway }}<small v-if="c.reason"> · {{ selectionLabel(c.reason) }} · {{ t('接入时探测') }} {{ c.probe_ms }} ms</small></p>
+        </details>
+        <h3>{{ t('活动会话') }} · {{ settings.mesh.routes.length }} / {{ t('跨网关') }} · {{ settings.mesh.routes.filter(r => r.ingress !== r.target).length }}</h3>
+        <div v-for="(r,i) in settings.mesh.routes" :key="i" class="ws-entry mesh-route">
+          <strong>{{ nodes.find(n => n.id === r.node)?.name }} · {{ r.ingress }} → {{ r.target }}</strong>
+          <small>{{ r.operation.toUpperCase() }} · {{ r.status }} · ↑ {{ r.up }} B · ↓ {{ r.down }} B</small>
+        </div>
+      </template>
       <template v-for="group in nodeGroups" :key="group.key">
         <template v-if="group.items.length">
           <h3 v-if="group.key === 'specific'">{{ t('单独指定') }} <small>{{ group.items.length }} {{ t('台') }}</small></h3>
@@ -191,14 +268,15 @@ onMounted(() => { void loadMembers(); void loadSettings() })
           <template v-if="group.key !== 'inherited' || inheritedOpen">
             <div v-for="row in group.items" :key="row.id" :class="['ws-entry', { 'ws-default': !row.id }]">
               <div class="ws-row">
-                <div><strong>{{ row.name }}</strong><small><template v-if="!row.id">{{ settings.preferences.default ? t('空间指定') : t('继承部署默认') }} · </template>{{ gatewayLabel(preference(row.id) || defaultOrigin) }}</small></div>
+                <div><strong>{{ row.name }}</strong><small><template v-if="!row.id">{{ settings.preferences.default ? t('空间指定') : t('继承部署默认') }} · </template>{{ gatewayLabel(preference(row.id) || defaultOrigin) }}</small>
+                <small v-if="row.id && settings.mesh">Agent · {{ settings.mesh.agents[row.id] ? (settings.mesh.agents[row.id].gateway || t('按设置接入')) + ' · ' + new Date(settings.mesh.agents[row.id].since).toLocaleString() : t('离线') }}</small></div>
                 <button v-if="owner && gatewayEditor !== row.id" class="link" :disabled="gatewaySaving" @click="editGateway(row.id)">{{ row.id ? t('更改网关') : t('修改默认网关') }}</button>
               </div>
               <form v-if="owner && gatewayEditor === row.id" class="ws-form" @submit.prevent="saveGateway">
                 <label>{{ row.id ? row.name + t('的接入网关') : t('默认接入网关') }}<select v-model="gatewayDraft" :disabled="gatewaySaving">
                   <option value="">{{ row.id ? t('继承空间默认 · ') + gatewayLabel(defaultOrigin) : t('继承部署默认 · ') + gatewayLabel(settings.inherited) }}</option>
                   <option v-if="preference(row.id) && !settings.gateways.includes(preference(row.id))" :value="preference(row.id)" disabled>{{ gatewayLabel(preference(row.id)) }}</option>
-                  <option v-for="origin in settings.gateways" :key="origin" :value="origin">{{ gatewayLabel(origin) }}</option>
+                  <option v-for="origin in settings.gateways" :key="origin" :value="origin" :disabled="settings.mesh?.gateways.some(g => g.origin === origin && !g.agent)">{{ gatewayLabel(origin) }}</option>
                 </select></label>
                 <button :disabled="gatewaySaving || gatewayDraft === preference(row.id)">{{ t('保存网关') }}</button>
                 <button type="button" class="link" :disabled="gatewaySaving" @click="gatewayEditor = null; gatewayError = ''">{{ t('取消') }}</button>
@@ -211,3 +289,15 @@ onMounted(() => { void loadMembers(); void loadSettings() })
     </template>
   </section>
 </template>
+
+<style scoped>
+.mesh-gateway > small, .mesh-route small {
+  display: block;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.mesh-gateway .mesh-priority { border: 0; padding: 4px 0 10px; }
+.mesh-gateway .reachable { color: var(--green-strong, #176847); font-size: 14px; }
+.mesh-route { margin-bottom: 12px; }
+.ws-panel button.link:hover:not(:disabled) { background: var(--surface-soft, #f1f5f2); text-decoration: underline; }
+</style>

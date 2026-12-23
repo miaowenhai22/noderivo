@@ -48,6 +48,9 @@ type Hooks struct {
 }
 
 type Manager struct {
+	gatewayActive       map[string]int
+	changes             []RouteChange
+	GatewayLimit        func(Gateway) int // installed before serving
 	officialConcurrent  int
 	officialActive      map[string]int
 	admitHour           func(string) (bool, error)
@@ -71,8 +74,12 @@ type Manager struct {
 }
 
 type agentControl struct {
-	send  func(protocol.ControlMessage) error
-	close func()
+	selection SelectionInfo
+	choice    string
+	fin       bool
+	since     time.Time
+	send      func(protocol.ControlMessage) error
+	close     func()
 }
 
 type Session struct {
@@ -94,29 +101,37 @@ type Session struct {
 	ConnectedAt time.Time
 	ClosedAt    time.Time
 
-	official      bool
-	external      bool
-	remote        *websocket.Conn
-	cliTicket     [32]byte
-	agentTicket   [32]byte
-	cliUsed       bool
-	agentUsed     bool
-	cliConn       net.Conn
-	agentConn     net.Conn
-	timer         *time.Timer
-	done          chan struct{}
-	ready         chan struct{}
-	readyOnce     sync.Once
-	relayDone     chan struct{}
-	relayDoneOnce sync.Once
-	finishOnce    sync.Once
-	lifeTimer     *time.Timer
-	maxLifetime   time.Duration
-	bytesUp       atomic.Int64
-	bytesDown     atomic.Int64
+	official                      bool
+	external                      bool
+	remote                        *websocket.Conn
+	secondary                     *websocket.Conn
+	connectedSides                int
+	ingressID, agentID, operation string
+	owner                         *agentControl
+	cliTicket                     [32]byte
+	agentTicket                   [32]byte
+	cliUsed                       bool
+	agentUsed                     bool
+	cliConn                       net.Conn
+	agentConn                     net.Conn
+	timer                         *time.Timer
+	done                          chan struct{}
+	ready                         chan struct{}
+	readyOnce                     sync.Once
+	relayDone                     chan struct{}
+	relayDoneOnce                 sync.Once
+	finishOnce                    sync.Once
+	lifeTimer                     *time.Timer
+	grantUntil                    time.Time
+	bytesUp                       atomic.Int64
+	bytesDown                     atomic.Int64
 }
 
 type CreateInput struct {
+	Ingress                                               *Gateway
+	Operation                                             string
+	StreamFIN                                             bool
+	AgentChoice                                           string
 	WorkspaceID                                           string
 	Gateway                                               *Gateway
 	NodeID, ServiceID, AuditID, TokenID, UserID, RelayURL string
@@ -124,10 +139,12 @@ type CreateInput struct {
 	AuthenticatedAt                                       time.Time
 	ResourceID                                            string // nonempty only for the internal web transport
 	GrantID, ConsoleHash                                  string
-	MaxLifetime                                           time.Duration
+	GrantUntil                                            time.Time
+	Setup                                                 context.Context
 }
 
 type CreateResult struct {
+	StreamFIN bool
 	SessionID string
 	CLITicket string
 	ExpiresAt time.Time
@@ -141,32 +158,51 @@ type Status struct {
 }
 
 func NewManager(ticketTTL time.Duration, hooks Hooks) *Manager {
-	return &Manager{officialActive: make(map[string]int), agents: make(map[string]*agentControl), sessions: make(map[string]*Session), requests: make(map[string]chan protocol.ControlMessage), revokedWorkspaceWeb: make(map[string]time.Time), revokedMembership: make(map[[2]string]time.Time), revokedAt: make(map[string]time.Time), revokedTokens: make(map[string]time.Time), revokedServices: make(map[string]time.Time), revokedConsoles: make(map[string]time.Time), ticketTTL: ticketTTL, hooks: hooks, webUsers: make(map[string]int), webResources: make(map[string]int), webUserStarted: make(map[string][]time.Time)}
+	return &Manager{gatewayActive: map[string]int{}, officialActive: make(map[string]int), agents: make(map[string]*agentControl), sessions: make(map[string]*Session), requests: make(map[string]chan protocol.ControlMessage), revokedWorkspaceWeb: make(map[string]time.Time), revokedMembership: make(map[[2]string]time.Time), revokedAt: make(map[string]time.Time), revokedTokens: make(map[string]time.Time), revokedServices: make(map[string]time.Time), revokedConsoles: make(map[string]time.Time), ticketTTL: ticketTTL, hooks: hooks, webUsers: make(map[string]int), webResources: make(map[string]int), webUserStarted: make(map[string][]time.Time)}
 }
 
 func (m *Manager) RegisterAgent(nodeID string, send func(protocol.ControlMessage) error, closeControl func()) func() {
-	control := &agentControl{send: send, close: closeControl}
+	return m.RegisterRoute(nodeID, "", false, send, closeControl)
+}
+func (m *Manager) AgentChoice(node string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if a := m.agents[node]; a != nil {
+		return a.choice
+	}
+	return ""
+}
+func (m *Manager) RegisterRoute(nodeID, choice string, fin bool, send func(protocol.ControlMessage) error, closeControl func()) func() {
+	return m.RegisterSelectedRoute(nodeID, choice, SelectionInfo{}, fin, send, closeControl)
+}
+func (m *Manager) RegisterSelectedRoute(nodeID, choice string, info SelectionInfo, fin bool, send func(protocol.ControlMessage) error, closeControl func()) func() {
+	control := &agentControl{choice: choice, selection: info, fin: fin, since: time.Now().UTC(), send: send, close: closeControl}
 	m.mu.Lock()
 	previous := m.agents[nodeID]
 	m.agents[nodeID] = control
+	if choice != "" {
+		if len(m.changes) >= 256 {
+			copy(m.changes, m.changes[1:])
+			m.changes = m.changes[:255]
+		}
+		m.changes = append(m.changes, RouteChange{nodeID, choice, control.since, info})
+	}
 	m.mu.Unlock()
 	if previous != nil {
 		previous.close()
 	}
 	return func() {
 		m.mu.Lock()
-		if m.agents[nodeID] != control {
-			m.mu.Unlock()
-			return
+		if m.agents[nodeID] == control {
+			delete(m.agents, nodeID)
 		}
-		delete(m.agents, nodeID)
 		type affectedSession struct {
 			session *Session
 			status  string
 		}
 		var affected []affectedSession
 		for _, session := range m.sessions {
-			if session.NodeID == nodeID && !terminal(session.Status) {
+			if session.owner == control && !terminal(session.Status) {
 				status := "FAILED"
 				if session.Status == "CONNECTED" {
 					status = "CLOSED"
@@ -268,8 +304,18 @@ func (m *Manager) Create(input CreateInput) (CreateResult, error) {
 		return CreateResult{}, err
 	}
 	now := time.Now().UTC()
-	session := &Session{WorkspaceID: input.WorkspaceID, external: input.Gateway != nil, ID: "ts_" + sessionToken, NodeID: input.NodeID, ServiceID: input.ServiceID, AuditID: input.AuditID, TokenID: input.TokenID, UserID: input.UserID, ResourceID: input.ResourceID, GrantID: input.GrantID, ConsoleHash: input.ConsoleHash, maxLifetime: input.MaxLifetime, Web: input.ResourceID != "", Status: "WAITING_AGENT", CreatedAt: now, ExpiresAt: now.Add(m.ticketTTL), cliTicket: sha256.Sum256([]byte(cliTicket)), agentTicket: sha256.Sum256([]byte(agentTicket)), done: make(chan struct{}), ready: make(chan struct{}), relayDone: make(chan struct{})}
+	session := &Session{WorkspaceID: input.WorkspaceID, external: input.Gateway != nil, ID: "ts_" + sessionToken, NodeID: input.NodeID, ServiceID: input.ServiceID, AuditID: input.AuditID, TokenID: input.TokenID, UserID: input.UserID, ResourceID: input.ResourceID, GrantID: input.GrantID, ConsoleHash: input.ConsoleHash, grantUntil: input.GrantUntil, Web: input.ResourceID != "", Status: "WAITING_AGENT", CreatedAt: now, ExpiresAt: now.Add(m.ticketTTL), cliTicket: sha256.Sum256([]byte(cliTicket)), agentTicket: sha256.Sum256([]byte(agentTicket)), done: make(chan struct{}), ready: make(chan struct{}), relayDone: make(chan struct{})}
 
+	setup := input.Setup
+	if setup == nil {
+		setup = context.Background()
+	}
+	if !session.grantUntil.IsZero() && session.grantUntil.Before(session.ExpiresAt) {
+		session.ExpiresAt = session.grantUntil
+	}
+	if setup.Err() != nil || !time.Now().Before(session.ExpiresAt) {
+		return CreateResult{}, ErrUserRevoked
+	}
 	m.mu.Lock()
 	// CloseUser may run after CLI authentication but before this session is inserted.
 	if revokedAt, revoked := m.revokedWorkspaceWeb[input.WorkspaceID]; session.Web && revoked && !input.AuthenticatedAt.After(revokedAt) {
@@ -301,6 +347,30 @@ func (m *Manager) Create(input CreateInput) (CreateResult, error) {
 		m.mu.Unlock()
 		return CreateResult{}, ErrAgentOffline
 	}
+	session.owner = control
+	session.operation = input.Operation
+	if input.Gateway != nil {
+		if input.Ingress == nil {
+			input.Ingress = input.Gateway
+		}
+		if !input.Gateway.CanPair(*input.Ingress) || (input.Gateway.Mesh != "" && input.AgentChoice != control.choice) {
+			m.mu.Unlock()
+			return CreateResult{}, errors.New("gateway selection changed")
+		}
+		if m.GatewayLimit != nil && input.Gateway.Mesh != "" {
+			for _, g := range []Gateway{*input.Ingress, *input.Gateway} {
+				if m.gatewayActive[g.ID] >= m.GatewayLimit(g) {
+					m.mu.Unlock()
+					return CreateResult{}, errors.New("gateway draining or saturated")
+				}
+				if input.Ingress.ID == input.Gateway.ID {
+					break
+				}
+			}
+		}
+		session.ingressID = input.Ingress.ID
+		session.agentID = input.Gateway.ID
+	}
 	if input.Gateway != nil && input.Gateway.Official {
 		if input.WorkspaceID == "" || m.admitHour == nil {
 			m.mu.Unlock()
@@ -331,8 +401,9 @@ func (m *Manager) Create(input CreateInput) (CreateResult, error) {
 	if session.official {
 		m.officialActive[input.WorkspaceID]++
 	}
+	m.countGateways(session, 1)
 	m.sessions[session.ID] = session
-	session.timer = time.AfterFunc(m.ticketTTL, func() { m.finish(session, "EXPIRED", "ticket_expired") })
+	session.timer = time.AfterFunc(time.Until(session.ExpiresAt), func() { m.finish(session, "EXPIRED", "ticket_expired") })
 	m.mu.Unlock()
 
 	if session.official {
@@ -346,15 +417,23 @@ func (m *Manager) Create(input CreateInput) (CreateResult, error) {
 		}
 	}
 	if input.Gateway != nil {
-		if err := m.reserve(session, *input.Gateway); err != nil {
+		if err := m.reserve(setup, session, *input.Ingress, *input.Gateway); err != nil {
 			m.finish(session, "FAILED", "gateway_unavailable")
 			return CreateResult{SessionID: session.ID}, err
 		}
 	}
-	command := protocol.ControlMessage{Type: protocol.ControlOpenTunnel, ProtocolVersion: protocol.Version, SessionID: session.ID, ServiceID: input.ServiceID, Ticket: agentTicket, RelayURL: input.RelayURL, Endpoint: &input.Endpoint}
-	if input.Gateway != nil {
-		command.GatewayOrigin = input.Gateway.Origin
+	m.mu.Lock()
+	invalid := terminal(session.Status) || control != m.agents[session.NodeID] || setup.Err() != nil || !time.Now().Before(session.ExpiresAt)
+	m.mu.Unlock()
+	if invalid {
+		m.finish(session, "FAILED", "authorization_ended")
+		return CreateResult{SessionID: session.ID}, ErrUserRevoked
 	}
+	command := protocol.ControlMessage{Type: protocol.ControlOpenTunnel, WebTunnel: session.Web, ProtocolVersion: protocol.Version, SessionID: session.ID, ServiceID: input.ServiceID, Ticket: agentTicket, RelayURL: input.RelayURL, Endpoint: &input.Endpoint}
+	if input.Gateway != nil {
+		command.GatewayOrigin = input.Gateway.AgentAddress()
+	}
+	command.StreamFIN = input.StreamFIN && control.fin && !session.Web
 	if err := control.send(command); err != nil {
 		m.finish(session, "FAILED", "control_send_failed")
 		if session.Web {
@@ -362,7 +441,7 @@ func (m *Manager) Create(input CreateInput) (CreateResult, error) {
 		}
 		return CreateResult{}, fmt.Errorf("send tunnel command: %w", err)
 	}
-	return CreateResult{SessionID: session.ID, CLITicket: cliTicket, ExpiresAt: session.ExpiresAt}, nil
+	return CreateResult{SessionID: session.ID, CLITicket: cliTicket, ExpiresAt: session.ExpiresAt, StreamFIN: command.StreamFIN}, nil
 }
 
 // Called with m.mu held. A Controller restart resets these in-memory limits.
@@ -427,11 +506,7 @@ func (m *Manager) Attach(sessionID, ticket string, connection net.Conn) (<-chan 
 		if session.timer != nil {
 			session.timer.Stop()
 		}
-		if session.Web {
-			session.lifeTimer = time.AfterFunc(5*time.Minute, func() { m.finish(session, "CLOSED", "web_lifetime") })
-		} else if session.maxLifetime > 0 {
-			session.lifeTimer = time.AfterFunc(session.maxLifetime, func() { m.finish(session, "CLOSED", "grant_expired") })
-		}
+		m.armLifetime(session)
 	}
 	done := session.done
 	m.mu.Unlock()
@@ -463,11 +538,11 @@ func (m *Manager) Attach(sessionID, ticket string, connection net.Conn) (<-chan 
 	return done, nil
 }
 
-func (m *Manager) Fail(sessionID, reason string) {
+func (m *Manager) Fail(nodeID, sessionID, reason string) {
 	m.mu.Lock()
 	session := m.sessions[sessionID]
 	m.mu.Unlock()
-	if session != nil {
+	if session != nil && session.NodeID == nodeID {
 		m.finish(session, "FAILED", sanitizeReason(reason))
 	}
 }
@@ -586,12 +661,24 @@ func (m *Manager) relay(session *Session) {
 	m.finish(session, "CLOSED", "peer_closed")
 }
 
+// Both endpoints consume capacity. A local route occupies one slot.
+// Called under m.mu at insertion and once on terminal transition.
+func (m *Manager) countGateways(s *Session, delta int) {
+	if s.ingressID != "" {
+		m.gatewayActive[s.ingressID] += delta
+	}
+	if s.agentID != "" && s.agentID != s.ingressID {
+		m.gatewayActive[s.agentID] += delta
+	}
+}
+
 func (m *Manager) finish(session *Session, status, reason string) {
 	session.finishOnce.Do(func() {
 		m.mu.Lock()
 		session.Status = status
 		session.Reason = reason
 		session.ClosedAt = time.Now().UTC()
+		m.countGateways(session, -1)
 		if session.official {
 			m.officialActive[session.WorkspaceID]--
 			if m.officialActive[session.WorkspaceID] == 0 {
@@ -617,9 +704,12 @@ func (m *Manager) finish(session *Session, status, reason string) {
 		}
 		connected := !session.ConnectedAt.IsZero()
 		session.readyOnce.Do(func() { close(session.ready) })
-		remote := session.remote
+		remote, secondary := session.remote, session.secondary
 		cli, agent := session.cliConn, session.agentConn
 		m.mu.Unlock()
+		if secondary != nil {
+			secondary.CloseNow()
+		}
 		if remote != nil {
 			remote.CloseNow()
 		}
@@ -660,5 +750,18 @@ func sanitizeReason(reason string) string {
 		return reason
 	default:
 		return "tunnel_failed"
+	}
+}
+
+// Called with m.mu held. CLI grant time includes both reservation handshakes.
+func (m *Manager) armLifetime(s *Session) {
+	if s.Web {
+		limit := 5 * time.Minute
+		if s.operation == "websocket" {
+			limit = time.Hour
+		}
+		s.lifeTimer = time.AfterFunc(limit, func() { m.finish(s, "CLOSED", "web_lifetime") })
+	} else if !s.grantUntil.IsZero() {
+		s.lifeTimer = time.AfterFunc(time.Until(s.grantUntil), func() { m.finish(s, "CLOSED", "grant_expired") })
 	}
 }

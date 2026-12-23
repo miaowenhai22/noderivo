@@ -331,6 +331,14 @@ interface APIErrorBody { error?: { message?: string; code?: string } }
 
 export interface UserIdentity { id: string; username: string; email?: string; role: 'admin' | 'user'; status: 'active' | 'disabled'; workspace_id: string; created_at: string; updated_at: string }
 export interface WorkspaceSettings {
+  mesh?: {
+    manage: boolean
+    persistent: boolean
+    changes?: { reason?: string; probe_ms: number; node: string; gateway: string; since: string }[]
+    gateways: { weight: number; maintenance: boolean; automatic: boolean; capacity: number; load: number; peer_ms?: Record<string,number>; priority: number; diagnostic?: string; id: string; region: string; origin: string; ingress: boolean; agent: boolean; online: boolean; peers: Record<string, boolean>; addresses?: Record<string,string> }[]
+    agents: Record<string, { gateway: string; since: string }>
+    routes: { node: string; ingress: string; target: string; operation: string; status: string; up: number; down: number }[]
+  }
   preferences: { default: string; nodes: Record<string, string> }
   official?: Record<string, boolean>
   gateways: string[]
@@ -403,6 +411,8 @@ export const api = {
   deleteUnusedWorkspace: (id: string) => request<void>(`/api/v1/admin/workspaces/${encodeURIComponent(id)}`, {method: 'DELETE'}),
   createWorkspace: (name: string, owner_id: string, request_id: string) => request<{id: string}>('/api/v1/admin/workspaces', {method: 'POST', body: JSON.stringify({name, owner_id, request_id})}),
   changeWorkspaceOwner: (id: string, action: 'offer' | 'accept' | 'cancel' | 'recover', target_id = '', reason = '', expected_owner_id = '') => request<void>(`/api/v1/${action === 'recover' ? 'admin/' : ''}workspaces/${encodeURIComponent(id)}/owner`, {method: 'POST', body: JSON.stringify({action, target_id, reason, expected_owner_id})}),
+  gatewayPolicy: (id: string, policy: { automatic: boolean; maintenance: boolean; weight: number; capacity: number }) => request<void>(`/api/v1/admin/gateways/${encodeURIComponent(id)}/policy`, { method: 'PUT', body: JSON.stringify(policy) }),
+  gatewayPriority: (id: string, priority: number) => request<void>(`/api/v1/admin/gateways/${encodeURIComponent(id)}/priority`, { method: 'PUT', body: JSON.stringify({ priority }) }),
   workspaceSettings: (id: string) => request<WorkspaceSettings>(`/api/v1/workspaces/${encodeURIComponent(id)}/settings`),
   renameWorkspace: (id: string, name: string) => request<void>(`/api/v1/workspaces/${encodeURIComponent(id)}/settings`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   setGateway: (id: string, node: string, origin: string) => request<void>(`/api/v1/workspaces/${encodeURIComponent(id)}${node ? '/nodes/' + encodeURIComponent(node) : ''}/gateway`, { method: 'PUT', body: JSON.stringify({ origin }) }),

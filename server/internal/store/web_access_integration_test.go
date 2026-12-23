@@ -235,6 +235,13 @@ func TestHTTPProfileOwnershipAndWebAuditPostgres17(t *testing.T) {
 	if err != nil || approved.Revision != 1 || service.ID != first.LegacyServiceID {
 		t.Fatalf("approved profile: %+v %+v %v", approved, service, err)
 	}
+	target, err := st.GetWebAccessTarget(adminCtx, first.ID)
+	if err != nil || target.ProfileRevision != approved.Revision || target.Policy.ResourceID != first.ID || target.Service.ID != service.ID || target.Service.RuntimeRef == nil || service.RuntimeRef == nil || *target.Service.RuntimeRef != *service.RuntimeRef {
+		t.Fatalf("unexpected approved docker target: %v", err)
+	}
+	if _, err := st.GetWebAccessTarget(otherCtx, first.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross workspace web target: %v", err)
+	}
 	var visible int
 	if err := st.pool.QueryRow(otherCtx, `SELECT count(*) FROM resource_http_profiles WHERE resource_id=$1`, first.ID).Scan(&visible); err != nil || visible != 0 {
 		t.Fatalf("forced Profile RLS: count=%d err=%v", visible, err)
@@ -265,6 +272,9 @@ func TestHTTPProfileOwnershipAndWebAuditPostgres17(t *testing.T) {
 	}
 	if _, err := pool.Exec(ctx, `UPDATE component_placements SET endpoint_port=8181 WHERE legacy_service_id=$1`, first.LegacyServiceID); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := st.GetWebAccessTarget(adminCtx, first.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("invalid web target: %v", err)
 	}
 	if _, _, err := st.GetApprovedHTTPProfile(adminCtx, first.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("changed target remained approved: %v", err)

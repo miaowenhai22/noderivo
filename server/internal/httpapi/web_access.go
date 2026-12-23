@@ -32,13 +32,20 @@ const (
 )
 
 var errAccessLimit = errors.New("web access concurrency limit")
+var errAccessWaitTimeout = errors.Join(errAccessLimit, context.DeadlineExceeded)
 var errAccessCreateRate = errors.New("web access session creation rate limit")
+var errAccessCheckUnavailable = errors.New("authorization check temporarily unavailable")
 var errAccessOffline = errors.New("web access Agent offline")
 
 var resourceHostPattern = regexp.MustCompile(`^r-([0-9a-f]{32})$`)
 var resourceIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type accessSession struct {
+	routingNode                                                                            string // placement hint only, never used for authorization
+	watchers                                                                               map[*permitWire]func() bool
+	grants                                                                                 map[string]webGrant
+	link                                                                                   *permitLink
+	generation                                                                             string
 	gatewayOrigin                                                                          string
 	id, resourceID, workspaceID, userID, consoleHash, cookieHash, cookieValue, handoffHash string
 	revision                                                                               int64
@@ -196,6 +203,12 @@ func (a *API) RunAccessCleanup(ctx context.Context) {
 	}
 }
 func (a *accessRegistry) revokeLocked(key string, s *accessSession) {
+	for wire, stop := range s.watchers {
+		if stop() {
+			go wire.send(permitFrame{Op: "invalidate", Session: s.id})
+		}
+		delete(s.watchers, wire)
+	}
 	if s.revoked != nil {
 		close(s.revoked)
 	}
@@ -544,7 +557,7 @@ func (a *API) createWebAccessSession(w http.ResponseWriter, r *http.Request) {
 	if route != nil {
 		zone, origin = route.Zone, route.Origin
 	}
-	s := &accessSession{gatewayOrigin: origin, id: sid, resourceID: rid, workspaceID: user.WorkspaceID, userID: user.ID, consoleHash: digest(c.Value), cookieHash: digest(cookie), cookieValue: cookie, handoffHash: digest(handoff), revision: profile.Revision, policyRevision: policy.Revision, policyLevel: policy.Level, idleTTL: idleTTL, expires: now.Add(absoluteTTL), handoffExpires: now.Add(accessHandoffTTL), lastUsed: now, activeCancel: map[string]context.CancelFunc{}, slots: make(chan struct{}, 8), revoked: make(chan struct{}), jar: jar, landingPath: requestedPath}
+	s := &accessSession{routingNode: service.NodeID, gatewayOrigin: origin, id: sid, resourceID: rid, workspaceID: user.WorkspaceID, userID: user.ID, consoleHash: digest(c.Value), cookieHash: digest(cookie), cookieValue: cookie, handoffHash: digest(handoff), revision: profile.Revision, policyRevision: policy.Revision, policyLevel: policy.Level, idleTTL: idleTTL, expires: now.Add(absoluteTTL), handoffExpires: now.Add(accessHandoffTTL), lastUsed: now, activeCancel: map[string]context.CancelFunc{}, slots: make(chan struct{}, 8), revoked: make(chan struct{}), jar: jar, landingPath: requestedPath}
 	s.transport = a.newAccessTransport(s)
 	registered, reused, err := a.access.register(s, now, func() bool {
 		return a.accessRates == nil || a.accessRates.allowSessionCreate(user.ID, a.clientIPs.Resolve(r), now)
@@ -650,7 +663,11 @@ func (a *API) serveAccess(w http.ResponseWriter, r *http.Request) {
 	s, requestID, ctx, cancel, err := a.authorizeAccess(r.Context(), rid, c.Value, lifetime)
 	if err != nil {
 		if errors.Is(err, errAccessLimit) {
-			reject(429, "concurrency_limit", "too many concurrent requests")
+			reject(429, permitLimitReason(err), "too many concurrent requests")
+			return
+		}
+		if errors.Is(err, errAccessCheckUnavailable) {
+			reject(503, "authorization_unavailable", "authorization unavailable")
 			return
 		}
 		if errors.Is(err, errAccessOffline) {
@@ -721,34 +738,50 @@ func writeBootstrap(w http.ResponseWriter, cookieValue, landingPath string, expi
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = io.WriteString(w, "<!doctype html><title>Noderivo</title><script>window.opener=null;location.replace("+strconv.Quote(landingPath)+")</script>")
 }
+
+// Deny the request without expiring an otherwise valid browser cookie
+// when the database cannot complete an authorization check.
+func interruptedCheck(err error) bool {
+	if err == nil {
+		return false
+	}
+	var db interface{ SQLState() string }
+	var timeout net.Error
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.As(err, &db) && db.SQLState() == "57014" || errors.As(err, &timeout) && timeout.Timeout()
+}
+
 func (a *API) validateAccess(ctx context.Context, s *accessSession) (domain.User, error) {
 	if time.Now().After(s.expires) {
 		return domain.User{}, errors.New("access session expired")
 	}
 	session, err := a.store.GetSession(ctx, s.consoleHash)
+	if interruptedCheck(err) {
+		return domain.User{}, errAccessCheckUnavailable
+	}
 	if err != nil || session.User.ID != s.userID || session.User.WorkspaceID != s.workspaceID || session.User.Status != "active" {
 		return domain.User{}, errors.New("session revoked")
-	}
-	ps, ok := a.store.(store.AccessPolicyStore)
-	if !ok {
-		return domain.User{}, errors.New("access policy unavailable")
-	}
-	policy, err := ps.GetResourceAccessPolicy(store.WithWorkspace(ctx, s.workspaceID), s.resourceID)
-	if err != nil || policy.WorkspaceID != s.workspaceID || policy.Revision != s.policyRevision || policy.Level != s.policyLevel || !accessPolicySatisfied(policy.Level, session, time.Now()) {
-		return domain.User{}, errors.New("resource policy revoked")
 	}
 	ws, err := a.webAccessStore()
 	if err != nil {
 		return domain.User{}, err
 	}
-	p, service, err := ws.GetApprovedHTTPProfile(store.WithWorkspace(ctx, s.workspaceID), s.resourceID)
-	if err != nil || p.Revision != s.revision || p.WorkspaceID != s.workspaceID {
+	target, err := ws.GetWebAccessTarget(store.WithWorkspace(ctx, s.workspaceID), s.resourceID)
+	if interruptedCheck(err) {
+		return domain.User{}, errAccessCheckUnavailable
+	}
+	if err != nil || target.ProfileRevision != s.revision {
 		return domain.User{}, errors.New("resource revoked")
 	}
+	policy := target.Policy
+	if policy.ResourceID != s.resourceID || policy.WorkspaceID != s.workspaceID || policy.Revision != s.policyRevision || policy.Level != s.policyLevel || !accessPolicySatisfied(policy.Level, session, time.Now()) {
+		return domain.User{}, errors.New("resource policy revoked")
+	}
+	service := target.Service
 	if !a.tunnels.AgentOnline(service.NodeID) {
 		return domain.User{}, errAccessOffline
 	}
-	route, err := a.nodeGateway(ctx, s.workspaceID, service.NodeID)
+	route, err := a.gatewayForOrigin(s.workspaceID, target.GatewayOrigin)
 	if err != nil || (route != nil && route.Origin != s.gatewayOrigin) {
 		return domain.User{}, errors.New("gateway selection changed")
 	}
@@ -777,8 +810,13 @@ func (a *accessRegistry) refreshTarget(s *accessSession, service domain.Service,
 	if a.sessions[s.id] != s {
 		return errors.New("access session revoked")
 	}
-	if s.targetServiceID != "" && (s.targetServiceID != service.ID || s.targetNodeID != service.NodeID || s.targetEndpoint != endpoint) && s.transport != nil {
-		s.transport.CloseIdleConnections()
+	if s.targetServiceID != "" && (s.targetServiceID != service.ID || s.targetNodeID != service.NodeID || s.targetEndpoint != endpoint) {
+		for id := range s.grants {
+			s.activeCancel[id]()
+		}
+		if s.transport != nil {
+			s.transport.CloseIdleConnections()
+		}
 	}
 	s.targetServiceID, s.targetNodeID, s.targetEndpoint = service.ID, service.NodeID, endpoint
 	return nil
@@ -804,7 +842,7 @@ func (a *API) newAccessTransport(s *accessSession) *http.Transport {
 func newAccessHTTPTransport(dial func(context.Context, string, string) (net.Conn, error)) *http.Transport {
 	return &http.Transport{
 		Proxy: nil, ForceAttemptHTTP2: false,
-		MaxConnsPerHost: 8, MaxIdleConnsPerHost: 2, IdleConnTimeout: 10 * time.Second,
+		MaxConnsPerHost: 6, MaxIdleConnsPerHost: 6, IdleConnTimeout: 10 * time.Second,
 		MaxResponseHeaderBytes: 32 << 10, ResponseHeaderTimeout: accessHTTPResponseHeaderTimeout,
 		DialContext: dial,
 	}
@@ -843,7 +881,10 @@ func (a *API) authorizeAccess(parent context.Context, rid, cookieValue string, l
 		a.access.mu.Lock()
 		s.pending--
 		a.access.mu.Unlock()
-		return nil, "", nil, nil, errAccessLimit
+		if parent.Err() != nil {
+			return nil, "", nil, nil, parent.Err()
+		}
+		return nil, "", nil, nil, errAccessWaitTimeout
 	}
 	a.access.mu.Lock()
 	s.pending--
@@ -883,7 +924,7 @@ func (a *API) authorizeAccess(parent context.Context, rid, cookieValue string, l
 					cancel()
 					return
 				}
-				c, cancelCheck := context.WithTimeout(context.Background(), 4*time.Second)
+				c, cancelCheck := context.WithTimeout(ctx, 4*time.Second)
 				_, err := a.validateAccess(c, s)
 				cancelCheck()
 				if err != nil {
@@ -905,7 +946,14 @@ func (a *API) finishAccess(s *accessSession, requestID string) {
 		}
 	}
 	delete(s.activeCancel, requestID)
+	delete(s.grants, requestID)
 }
+func (a *API) logWebLimit(reason string, upgrade bool) {
+	if a.logger != nil {
+		a.logger.Info("web access denied", "status", http.StatusTooManyRequests, "reason", reason, "websocket", upgrade)
+	}
+}
+
 func (a *API) proxyAccess(w http.ResponseWriter, r *http.Request, s *accessSession) {
 	if r.ContentLength > 8<<20 {
 		http.Error(w, "request too large", 413)
@@ -927,6 +975,12 @@ func (a *API) proxyAccess(w http.ResponseWriter, r *http.Request, s *accessSessi
 		http.Error(w, "bad request", 400)
 		return
 	}
+	// Preserve a known upload length. Wrapping the body in MaxBytesReader
+	// otherwise forces chunked encoding even on fixed-length uploads.
+	req.ContentLength = r.ContentLength
+	if r.ContentLength == 0 && (r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions) {
+		req.Body = http.NoBody
+	}
 	requestHops := connectionHeaderTokens(r.Header)
 	for key, vals := range r.Header {
 		if !safeRequestHeader(key) || requestHops.Has(http.CanonicalHeaderKey(key)) {
@@ -942,10 +996,12 @@ func (a *API) proxyAccess(w http.ResponseWriter, r *http.Request, s *accessSessi
 	resp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, serverTunnel.ErrOfficialQuota) {
+			a.logWebLimit(webDialFailureReason(err), false)
 			http.Error(w, "当前空间已达到官方网关会话额度", 429)
 			return
 		}
 		if errors.Is(err, serverTunnel.ErrWebLimit) || errors.Is(err, serverTunnel.ErrWebRateLimit) {
+			a.logWebLimit(webDialFailureReason(err), false)
 			http.Error(w, "web transport busy", http.StatusTooManyRequests)
 			return
 		}
@@ -1005,7 +1061,16 @@ func (a *API) proxyAccess(w http.ResponseWriter, r *http.Request, s *accessSessi
 			}
 		}
 		if err != nil {
+			if err != io.EOF {
+				panic(http.ErrAbortHandler)
+			}
 			return
+		}
+	}
+	// At the streaming ceiling, distinguish exact EOF from truncated data.
+	if resp.ContentLength < 0 {
+		if _, err := resp.Body.Read(buf[:1]); err != io.EOF {
+			panic(http.ErrAbortHandler)
 		}
 	}
 }
